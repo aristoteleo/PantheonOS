@@ -107,10 +107,13 @@ def _convert_messages_to_gemini(messages: list[dict]) -> tuple[str | None, list[
     """
     system_instruction = None
     contents = []
+    tool_parts: list[dict[str, Any]] | None = None
 
     for msg in messages:
         role = msg.get("role")
         content = msg.get("content")
+        if role != "tool":
+            tool_parts = None
 
         if role == "system":
             if system_instruction is None:
@@ -175,7 +178,11 @@ def _convert_messages_to_gemini(messages: list[dict]) -> tuple[str | None, list[
             continue
 
         if role == "tool":
-            # Tool results → function_response parts.
+            # Gemini expects all consecutive tool results in one user turn.
+            if tool_parts is None:
+                tool_parts = []
+                contents.append({"role": "user", "parts": tool_parts})
+
             # When the tool returns images (OpenAI-style image_url blocks),
             # emit a functionResponse carrying the text summary PLUS additional
             # inline_data parts in the same user message so Gemini can see
@@ -185,21 +192,18 @@ def _convert_messages_to_gemini(messages: list[dict]) -> tuple[str | None, list[
 
             if has_image_content(content):
                 text, inline_images, http_urls = split_text_and_images(content)
-                parts: list[dict[str, Any]] = [
-                    {
-                        "functionResponse": {
-                            "name": tool_name,
-                            "response": {"result": text or "(see attached image)"},
-                        }
+                tool_parts.append({
+                    "functionResponse": {
+                        "name": tool_name,
+                        "response": {"result": text or "(see attached image)"},
                     }
-                ]
+                })
                 for mime, data in inline_images:
-                    parts.append({"inline_data": {"mime_type": mime, "data": data}})
+                    tool_parts.append({"inline_data": {"mime_type": mime, "data": data}})
                 for url in http_urls:
                     # Gemini has no direct URL image type in functionResponse;
                     # fall back to a text note so the model knows about the URL.
-                    parts.append({"text": f"[Referenced image URL: {url}]"})
-                contents.append({"role": "user", "parts": parts})
+                    tool_parts.append({"text": f"[Referenced image URL: {url}]"})
                 continue
 
             try:
@@ -207,14 +211,11 @@ def _convert_messages_to_gemini(messages: list[dict]) -> tuple[str | None, list[
             except (json.JSONDecodeError, TypeError):
                 result = {"result": content}
 
-            contents.append({
-                "role": "user",
-                "parts": [{
-                    "functionResponse": {
-                        "name": tool_name,
-                        "response": result if isinstance(result, dict) else {"result": str(result)},
-                    }
-                }],
+            tool_parts.append({
+                "functionResponse": {
+                    "name": tool_name,
+                    "response": result if isinstance(result, dict) else {"result": str(result)},
+                }
             })
             continue
 
