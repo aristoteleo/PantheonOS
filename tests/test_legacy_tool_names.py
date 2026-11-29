@@ -190,3 +190,51 @@ def test_a_chat_that_stored_the_core_tool_team_runs_the_legacy_team(manager):
     assert legacy_chatroom_team(replacement, legacy.read_team) is None
     app = manager(legacy=False)
     assert legacy_chatroom_team(stored, app.read_team) is None
+
+
+# ---- a Hub's sandboxes copy the factory templates to the volume (global mode) ----
+
+@pytest.fixture
+def volume(tmp_path, monkeypatch):
+    """One user's volume, booted as often as the test likes, in either mode."""
+    from pantheon.factory.template_manager import TemplateManager
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PANTHEON_FACTORY_TEMPLATE_MODE", "global")
+    monkeypatch.setattr(TemplateManager, "_image_factory_fingerprint", staticmethod(lambda: "image-1"))
+    work = tmp_path / "workspace"
+    work.mkdir()
+
+    def boot(legacy: bool):
+        if legacy:
+            monkeypatch.setenv("PANTHEON_APPS_RUNNER", "local")
+        else:
+            monkeypatch.delenv("PANTHEON_APPS_RUNNER", raising=False)
+        return TemplateManager(work_dir=work)
+    return boot
+
+
+def test_a_volume_synced_by_an_agent_app_image_gets_the_legacy_team_in_a_legacy_chatroom(volume):
+    # Prod, 2026-11-28: the new image copied the core-tool default team to
+    # every volume it started on, and that copy outranks the packaged files.
+    first = volume(legacy=False)
+    copy = first.settings.global_teams_dir / "default.md"
+    assert "mode: agent" in copy.read_text()
+
+    manager = volume(legacy=True)          # the same image, Agent App mode off
+    assert "mode: agent" not in copy.read_text()
+    assert manager.get_template("default").mode == "team"
+    researcher = (manager.settings.global_agents_dir / "researcher.md").read_text()
+    assert "pantheon apps" not in researcher and "toolsets:" in researcher
+    # Everything without a legacy file is the factory's.
+    assert (manager.settings.global_teams_dir / "single_cell_team.md").exists()
+
+    again = volume(legacy=False)           # the Hub turns Agent App mode on for this user
+    assert again.get_template("default").mode == "agent"
+
+
+def test_a_team_the_user_changed_is_kept(volume):
+    first = volume(legacy=False)
+    copy = first.settings.global_teams_dir / "default.md"
+    copy.write_text(copy.read_text().replace("name: General Team", "name: My Team"))
+    assert volume(legacy=True).get_template("default").name == "My Team"

@@ -226,8 +226,12 @@ class TemplateManager:
         import hashlib
         return hashlib.md5(path.read_bytes()).hexdigest()
 
-    def _copy_missing_templates(self, src_dir: Path, dest_dir: Path, label: str, overwrite: bool = False):
+    def _copy_missing_templates(self, src_dir: Path, dest_dir: Path, label: str, overwrite: bool = False,
+                                replacements: Optional[Path] = None):
         """Copy templates from src to dest.
+
+        `replacements` holds files that are copied in place of the src file at
+        the same relative path (a legacy chatroom's templates_legacy).
 
         When overwrite=True, uses factory hash tracking to distinguish between
         factory updates and user modifications:
@@ -260,6 +264,8 @@ class TemplateManager:
             rel_path = src_file.relative_to(src_dir)
             dest_file = dest_dir / rel_path
             hash_key = f"{label}/{rel_path}"
+            if replacements is not None and (replacements / rel_path).is_file():
+                src_file = replacements / rel_path
 
             if not dest_file.exists():
                 # New file: always copy
@@ -414,6 +420,13 @@ class TemplateManager:
         # (A stale/corrupted cache still has the escape hatch:
         # PANTHEON_FORCE_FACTORY_REFRESH clears the fingerprint with the rest.)
         image_fp = self._image_factory_fingerprint()
+        # A legacy chatroom syncs some files from templates_legacy instead
+        # (FileBasedTemplateManager.legacy_templates_dir). Which of the two a
+        # volume holds is part of what it is synced to: the same image serves
+        # both, and a volume moves between them when its Hub changes mode.
+        legacy = self.file_manager.legacy_templates_dir
+        if image_fp and legacy is not None:
+            image_fp += ":legacy"
         fp_marker = self.settings.pantheon_dir / ".factory_fingerprint"
         if overwrite and image_fp:
             try:
@@ -435,7 +448,8 @@ class TemplateManager:
         for subdir, dest_dir, label in self._factory_template_targets(mode=mode):
             try:
                 self._copy_missing_templates(
-                    self.system_templates_dir / subdir, dest_dir, label, overwrite=overwrite
+                    self.system_templates_dir / subdir, dest_dir, label, overwrite=overwrite,
+                    replacements=legacy / subdir if legacy is not None else None,
                 )
             except Exception as e:
                 failed = True
@@ -639,8 +653,10 @@ class TemplateManager:
         total = 0
         for subdir, dest_dir, label in self._factory_template_targets(mode="global"):
             try:
+                legacy = self.file_manager.legacy_templates_dir
                 total += self._copy_missing_templates(
-                    self.system_templates_dir / subdir, dest_dir, label, overwrite=True
+                    self.system_templates_dir / subdir, dest_dir, label, overwrite=True,
+                    replacements=legacy / subdir if legacy is not None else None,
                 )
             except Exception as e:
                 logger.error(f"Failed to force-sync {label}: {e}")

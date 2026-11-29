@@ -559,7 +559,10 @@ COPY --from=builder /app /app
 # volume and skips the whole per-file smart-overwrite sweep when the image's
 # factory content is unchanged — that sweep reads all ~180 packaged files to
 # hash them, which on a cold-layer Modal worker measured 8.9 s of lazy pulls.
-RUN find /app/apps/agent/pantheon/factory/templates -type f -not -path '*/__pycache__/*' -print0 \
+# templates_legacy (what a legacy chatroom syncs in place of some of them) is
+# part of it: a change there must reach the volumes too.
+RUN find /app/apps/agent/pantheon/factory/templates /app/apps/agent/pantheon/factory/templates_legacy \
+        -type f -not -path '*/__pycache__/*' -print0 \
     | sort -z | xargs -0 md5sum | md5sum | cut -d' ' -f1 \
     > /etc/pantheon-factory-fingerprint
 
