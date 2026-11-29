@@ -82,6 +82,38 @@ def test_template_file_crud_roundtrip(tmp_path):
     assert "teams/room1.md" not in remaining_paths
 
 
+def test_editing_nested_factory_agent_keeps_model_at_original_path(tmp_path, monkeypatch):
+    monkeypatch.setenv("PANTHEON_FACTORY_TEMPLATE_MODE", "runtime")
+    manager = _make_manager(tmp_path)
+    factory = tmp_path / "factory"
+    file_path = "agents/editorial/notes_assistant.md"
+    factory_agent = factory / file_path
+    factory_agent.parent.mkdir(parents=True)
+    original = "---\nid: notes_assistant\nname: Notes Assistant\n---\n\nWrite notes.\n"
+    factory_agent.write_text(original, encoding="utf-8")
+    manager.system_templates_dir = factory
+    manager.file_manager.system_templates_dir = factory
+
+    initial = manager.read_template_file(file_path)
+    assert initial["success"] is True
+    assert initial["content"]["model"] == ""
+
+    for model in ("openai/gpt-4o-mini", "normal"):
+        result = manager.write_template_file(file_path, {**initial["content"], "model": model})
+        assert result["success"] is True
+
+        reopened = manager.read_template_file(file_path)
+        assert reopened["content"]["model"] == model
+
+        listing = manager.list_template_files("agents")
+        entries = [entry for entry in listing["files"] if entry["id"] == "notes_assistant"]
+        assert [(entry["path"], entry["model"], entry["scope"]) for entry in entries] == [
+            (file_path, model, "project"),
+        ]
+
+    assert factory_agent.read_text(encoding="utf-8") == original
+
+
 def test_list_template_files_summary_returns_lightweight_team_metadata(tmp_path):
     manager = _make_manager(tmp_path)
 
