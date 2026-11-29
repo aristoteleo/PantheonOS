@@ -845,6 +845,7 @@ class TemplateManager:
                     {
                         "id": agent.id,
                         "name": agent.name,
+                        "model": agent.model,
                         "path": _get_rel_path(agent.source_path, agent.id, "agents"),
                         "source_path": agent.source_path,
                         "scope": getattr(agent, 'scope', 'project'),
@@ -966,7 +967,7 @@ class TemplateManager:
                 self.file_manager.update_agent(template_id, agent)
                 operation = "update"
             except FileNotFoundError:
-                self.file_manager.create_agent(agent)
+                self.file_manager.create_agent(agent, template_id=template_id)
                 operation = "create"
 
             return {

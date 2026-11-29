@@ -888,12 +888,14 @@ class FileBasedTemplateManager:
 
     # ===== Agent Operations =====
 
-    def create_agent(self, agent: AgentConfig) -> Path:
+    def create_agent(self, agent: AgentConfig, *, template_id: str | None = None) -> Path:
         """
         Create a new agent file.
 
         Args:
             agent: AgentConfig to create
+            template_id: Project-relative filename stem, including any subdirectory.
+                         Defaults to the agent's ID.
 
         Returns:
             Path to created file
@@ -901,11 +903,12 @@ class FileBasedTemplateManager:
         Raises:
             FileExistsError: If agent already exists
         """
-        path = self.agents_dir / f"{agent.id}.md"
+        path = self._project_agent_path(template_id if template_id is not None else agent.id)
 
         if path.exists():
             raise FileExistsError(f"Agent {agent.id} already exists")
 
+        path.parent.mkdir(parents=True, exist_ok=True)
         self._write_agent_file(agent, path, overwrite=False)
         logger.info(f"Created agent: {agent.id}")
         return path
@@ -946,13 +949,20 @@ class FileBasedTemplateManager:
         Raises:
             FileNotFoundError: If agent not found
         """
-        path = self.agents_dir / f"{agent_id}.md"
+        path = self._project_agent_path(agent_id)
 
         if not path.exists():
             raise FileNotFoundError(f"Agent {agent_id} not found in user directory")
 
         self._write_agent_file(agent, path, overwrite=True)
         logger.info(f"Updated agent: {agent_id}")
+        return path
+
+    def _project_agent_path(self, template_id: str) -> Path:
+        root = self.agents_dir
+        path = root / f"{template_id}.md"
+        if not path.resolve().is_relative_to(root.resolve()):
+            raise ValueError("Agent template path must stay inside the project agents directory")
         return path
 
     def delete_agent(self, agent_id: str):
