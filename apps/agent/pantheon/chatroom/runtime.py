@@ -601,6 +601,18 @@ class AgentRuntime(AgentLifetime, ToolSet):
         # Convert dict to TeamConfig
         team_config = self.template_manager.dict_to_team_config(team_template_dict)
 
+        from pantheon.factory.template_io import legacy_chatroom_team
+        replacement = legacy_chatroom_team(team_config, self.template_manager.get_template)
+        if replacement is not None:
+            logger.info(f"Chat {chat_id} stored a core-tool team; a legacy chatroom runs '{replacement.name}' "
+                        f"{replacement.version} instead")
+            team_config = replacement
+            team_template_dict = rollback_readable_team(dataclasses.asdict(replacement))
+            if save_to_memory:
+                memory.set_metadata("team_template", team_template_dict)
+            else:
+                memory.set_metadata_in_memory("team_template", team_template_dict)
+
         # Ensure source_path is set (may be missing from old memory data)
         if not team_config.source_path and team_config.id:
             try:

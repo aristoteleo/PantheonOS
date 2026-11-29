@@ -12,6 +12,7 @@ Template Storage:
 - Priority: User templates > System templates
 """
 
+import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -863,6 +864,32 @@ class UnifiedMarkdownParser:
 # ===== FILE-BASED TEMPLATE MANAGER =====
 
 
+def legacy_chatroom() -> bool:
+    """Whether this process is the Agent of a legacy chatroom: a sandbox of a
+    Hub that runs with Agent App mode off. The entrypoint marks it when it
+    starts the sandbox's own App runner."""
+    return os.environ.get("PANTHEON_APPS_RUNNER") == "local"
+
+
+def legacy_chatroom_team(team: TeamConfig, get_template) -> Optional[TeamConfig]:
+    """The team a legacy chatroom runs in place of a core-tool team, or None
+    to run `team` itself.
+
+    A core-tool team (mode "agent") reaches everything but four tools through
+    the pantheon command, which no legacy chatroom answers. A chat can hold
+    one all the same: it was started while a sandbox image listed the
+    factory's default team to legacy chatrooms. It runs the legacy chatroom's
+    team of the same id, else its default team.
+    """
+    if team.mode != "agent" or not legacy_chatroom():
+        return None
+    for template_id in (team.id, "default"):
+        candidate = get_template(template_id) if template_id else None
+        if candidate is not None and candidate.mode != "agent":
+            return candidate
+    return None
+
+
 class FileBasedTemplateManager:
     """Manager for file-based templates"""
 
@@ -886,6 +913,11 @@ class FileBasedTemplateManager:
 
         # System templates location (in package)
         self.system_templates_dir = self.settings.package_templates
+        # A legacy chatroom's agents call their tools directly and have no
+        # `pantheon` command: the factory files that rely on it are replaced
+        # by the ones beside them (templates_legacy/README.md).
+        legacy = self.system_templates_dir.parent / "templates_legacy"
+        self.legacy_templates_dir = legacy if legacy_chatroom() and legacy.is_dir() else None
 
         # Parser instance
         self.parser = UnifiedMarkdownParser()
@@ -1247,6 +1279,10 @@ class FileBasedTemplateManager:
             return project_path
         if global_path.exists():
             return global_path
+        if self.legacy_templates_dir is not None:
+            legacy_path = self.legacy_templates_dir / kind / f"{template_id}.md"
+            if legacy_path.exists():
+                return legacy_path
         system_path = system_dir / f"{template_id}.md"
         if system_path.exists():
             return system_path
@@ -1304,6 +1340,8 @@ class FileBasedTemplateManager:
         # Priority: project > global > factory
         _scan_dir(project_dir, "project")
         _scan_dir(global_dir, "global")
+        if self.legacy_templates_dir is not None:
+            _scan_dir(self.legacy_templates_dir / kind, "factory")
         _scan_dir(system_dir, "factory")
 
         return items

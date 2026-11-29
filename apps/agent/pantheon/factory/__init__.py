@@ -169,7 +169,10 @@ async def create_agent(
 
     async def _fetch(toolset_name: str):
         proxy = await _resolve_toolset_proxy(toolset_name)
-        provider = ToolSetProvider(proxy)
+        # Named after the App, as the runtime before App instances named it:
+        # the agent's own code and the histories of older chats say
+        # shell__run_command, and a service id would make it 77 characters.
+        provider = ToolSetProvider(proxy, name=toolset_name)
         await provider.initialize()
         return provider
 

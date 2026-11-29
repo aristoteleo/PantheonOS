@@ -542,9 +542,17 @@ class ToolSetProvider(ToolProvider):
     def __init__(
         self,
         toolset_proxy: ToolsetProxy,
+        name: Optional[str] = None,
     ):
-        """Initialize ToolSetProvider"""
+        """Initialize ToolSetProvider.
+
+        `name` is what the agent calls this provider, and so the prefix of
+        every tool the model sees (shell__run_command). A proxy dialed by
+        service id alone is named after that id; the caller that knows which
+        App it bound gives the App's name.
+        """
         self.toolset_proxy = toolset_proxy
+        self._name = name
         self._tools_cache: Optional[list[ToolInfo]] = None
         self._tool_descriptions: dict[
             str, dict
@@ -557,7 +565,7 @@ class ToolSetProvider(ToolProvider):
 
     @property
     def toolset_name(self):
-        return self.toolset_proxy.toolset_name
+        return self._name or self.toolset_proxy.toolset_name
 
     async def initialize(self):
         """Initialize the provider (no-op, lazy loading enabled)."""
