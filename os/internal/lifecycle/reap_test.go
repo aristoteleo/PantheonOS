@@ -29,48 +29,120 @@ func (f *fakeProcesses) ticks(pid int) uint64 {
 	return uint64(1000 + pid)
 }
 
-func (f *fakeProcesses) install(t *testing.T) {
+// fakeHooks points the package's process functions at the current fake. It
+// is installed once, before setup opens the manager: the manager's own reaper
+// reads those functions from its goroutine, so a test that replaced them after
+// Open raced it (go test -race failed the Fleet release of 2026-11-30).
+type fakeHooks struct {
+	mu     sync.Mutex
+	f      *fakeProcesses
+	signal func(pid int, kill bool) error
+}
+
+func installFakeHooks(t *testing.T) *fakeHooks {
+	t.Helper()
 	scan, signal, exists, grace, kill, start := scanAppProcesses, signalStray, strayExists, strayGrace, strayKillWait, strayStartTicks
+	// Registered before setup's Close, so it runs after the manager has stopped.
 	t.Cleanup(func() {
 		scanAppProcesses, signalStray, strayExists, strayGrace, strayKillWait, strayStartTicks = scan, signal, exists, grace, kill, start
 	})
-	strayStartTicks = func(pid int) (uint64, error) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		if !f.alive[pid] && !f.reused[pid] {
-			return 0, errProcessGone
-		}
-		return f.ticks(pid), nil
-	}
+	h := &fakeHooks{}
 	strayGrace, strayKillWait = 200*time.Millisecond, 200*time.Millisecond
-	scanAppProcesses = func(string) (processTable, error) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		out := processTable{parent: f.table.parent, group: f.table.group}
-		for _, p := range f.table.apps {
-			if f.alive[p.PID] {
-				if p.Start == 0 {
-					p.Start = f.ticks(p.PID)
-				}
-				out.apps = append(out.apps, p)
-			}
+	strayStartTicks = func(pid int) (uint64, error) {
+		if f := h.current(); f != nil {
+			return f.startTicks(pid)
 		}
-		return out, nil
+		return 0, errProcessGone
+	}
+	scanAppProcesses = func(string) (processTable, error) {
+		if f := h.current(); f != nil {
+			return f.scan(), nil
+		}
+		return processTable{}, nil
 	}
 	signalStray = func(pid int, kill bool) error {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		name := "TERM"
-		if kill {
-			name = "KILL"
+		h.mu.Lock()
+		f, override := h.f, h.signal
+		h.mu.Unlock()
+		if override != nil {
+			return override(pid, kill)
 		}
-		f.signals = append(f.signals, name+":"+itoa(pid))
-		if kill || !f.ignoreTERM[pid] {
-			f.alive[pid] = false
+		if f != nil {
+			return f.signalOne(pid, kill)
 		}
 		return nil
 	}
-	strayExists = func(pid int) bool { f.mu.Lock(); defer f.mu.Unlock(); return f.alive[pid] }
+	strayExists = func(pid int) bool {
+		if f := h.current(); f != nil {
+			return f.isAlive(pid)
+		}
+		return false
+	}
+	return h
+}
+
+func (h *fakeHooks) current() *fakeProcesses {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.f
+}
+
+// use makes f the processes the hooks report.
+func (h *fakeHooks) use(f *fakeProcesses) {
+	h.mu.Lock()
+	h.f = f
+	h.mu.Unlock()
+}
+
+// setSignal replaces how a stray is signalled; nil goes back to the fake's.
+func (h *fakeHooks) setSignal(fn func(pid int, kill bool) error) {
+	h.mu.Lock()
+	h.signal = fn
+	h.mu.Unlock()
+}
+
+func (f *fakeProcesses) startTicks(pid int) (uint64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.alive[pid] && !f.reused[pid] {
+		return 0, errProcessGone
+	}
+	return f.ticks(pid), nil
+}
+
+func (f *fakeProcesses) scan() processTable {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := processTable{parent: f.table.parent, group: f.table.group}
+	for _, p := range f.table.apps {
+		if f.alive[p.PID] {
+			if p.Start == 0 {
+				p.Start = f.ticks(p.PID)
+			}
+			out.apps = append(out.apps, p)
+		}
+	}
+	return out
+}
+
+func (f *fakeProcesses) signalOne(pid int, kill bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	name := "TERM"
+	if kill {
+		name = "KILL"
+	}
+	f.signals = append(f.signals, name+":"+itoa(pid))
+	if kill || !f.ignoreTERM[pid] {
+		f.alive[pid] = false
+	}
+	return nil
+}
+
+func (f *fakeProcesses) isAlive(pid int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.alive[pid]
 }
 
 func itoa(n int) string {
@@ -90,6 +162,7 @@ func (f *fakeProcesses) sent() []string {
 // is ended (SIGKILL after the grace for one that ignores SIGTERM), and so is
 // every process of a stopped instance.
 func TestReapStraysKeepsRecordedProcessesAndEndsTheRest(t *testing.T) {
+	hooks := installFakeHooks(t)
 	m, f, d := setup(t)
 	if op := submit(t, m, d, "install", "install", "s", 0); op.State != "succeeded" {
 		t.Fatal(op)
@@ -112,7 +185,7 @@ func TestReapStraysKeepsRecordedProcessesAndEndsTheRest(t *testing.T) {
 		alive:      map[int]bool{leader: true, 101: true, 102: true, 103: true, 200: true, 201: true, 300: true},
 		ignoreTERM: map[int]bool{201: true},
 	}
-	procs.install(t)
+	hooks.use(procs)
 	m.serial.Lock()
 	err := m.reapStrays(context.Background(), running)
 	m.serial.Unlock()
@@ -125,14 +198,14 @@ func TestReapStraysKeepsRecordedProcessesAndEndsTheRest(t *testing.T) {
 		t.Fatal("signals", got)
 	}
 	for _, pid := range []int{leader, 101, 102, 103, 300} {
-		if !procs.alive[pid] {
+		if !procs.isAlive(pid) {
 			t.Fatal("ended a process it had to keep (or another instance's)", pid)
 		}
 	}
 	m.serial.Lock()
 	err = m.reapStrays(context.Background(), "")
 	m.serial.Unlock()
-	if err != nil || procs.alive[300] {
+	if err != nil || procs.isAlive(300) {
 		t.Fatal("stopped instance's process kept", err)
 	}
 }
@@ -140,6 +213,7 @@ func TestReapStraysKeepsRecordedProcessesAndEndsTheRest(t *testing.T) {
 // A start never runs beside a process of an earlier generation: the stray is
 // ended first, and one that cannot be ended fails the start.
 func TestStartEndsStrayOfEarlierGenerationFirst(t *testing.T) {
+	hooks := installFakeHooks(t)
 	m, _, d := setup(t)
 	submit(t, m, d, "install", "install", "s", 0)
 	id := m.instanceID(d, "s")
@@ -148,20 +222,18 @@ func TestStartEndsStrayOfEarlierGenerationFirst(t *testing.T) {
 			apps: []appProcess{{400, id, "backend", 0}}},
 		alive: map[int]bool{400: true}, ignoreTERM: map[int]bool{},
 	}
-	procs.install(t)
+	hooks.use(procs)
 	if op := submit(t, m, d, "start", "start", "s", 0); op.State != "succeeded" {
 		t.Fatal(op)
 	}
-	if procs.alive[400] {
+	if procs.isAlive(400) {
 		t.Fatal("start ran beside a stray of its instance")
 	}
 	submit(t, m, d, "stop", "stop", "s", 1)
 	procs.mu.Lock()
 	procs.alive[400], procs.ignoreTERM[400] = true, true
 	procs.mu.Unlock()
-	signal := signalStray
-	signalStray = func(pid int, kill bool) error { return nil } // cannot be ended
-	defer func() { signalStray = signal }()
+	hooks.setSignal(func(pid int, kill bool) error { return nil }) // cannot be ended
 	if op := submit(t, m, d, "start2", "start", "s", 2); op.State != "failed" {
 		t.Fatal("started beside a live stray", op.State)
 	}
@@ -171,6 +243,7 @@ func TestStartEndsStrayOfEarlierGenerationFirst(t *testing.T) {
 // another process: the SIGKILL after the grace is not sent to that pid
 // (Fast Agent check 1), and the reap succeeds.
 func TestReapStraysNeverSignalsAReusedPid(t *testing.T) {
+	hooks := installFakeHooks(t)
 	m, _, d := setup(t)
 	submit(t, m, d, "install", "install", "s", 0)
 	id := m.instanceID(d, "s")
@@ -179,10 +252,9 @@ func TestReapStraysNeverSignalsAReusedPid(t *testing.T) {
 			apps: []appProcess{{500, id, "backend", 0}}},
 		alive: map[int]bool{500: true}, ignoreTERM: map[int]bool{500: true}, reused: map[int]bool{},
 	}
-	procs.install(t)
-	signal := signalStray
-	signalStray = func(pid int, kill bool) error {
-		err := signal(pid, kill)
+	hooks.use(procs)
+	hooks.setSignal(func(pid int, kill bool) error {
+		err := procs.signalOne(pid, kill)
 		if !kill {
 			// It exits after the TERM after all; a new process gets its pid.
 			procs.mu.Lock()
@@ -190,7 +262,7 @@ func TestReapStraysNeverSignalsAReusedPid(t *testing.T) {
 			procs.mu.Unlock()
 		}
 		return err
-	}
+	})
 	m.serial.Lock()
 	err := m.reapStrays(context.Background(), "")
 	m.serial.Unlock()
@@ -201,7 +273,9 @@ func TestReapStraysNeverSignalsAReusedPid(t *testing.T) {
 		t.Fatal("signals", got)
 	}
 	// A process whose start time could not be read is never signalled.
+	procs.mu.Lock()
 	procs.table.apps[0].Start = 0
+	procs.mu.Unlock()
 	if sameStray(appProcess{PID: 500}) {
 		t.Fatal("an unidentified process counts as the stray")
 	}
