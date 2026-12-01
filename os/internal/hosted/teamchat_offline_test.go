@@ -191,8 +191,10 @@ func TestAnOwnersStopIsNotTakenForACutOff(t *testing.T) {
 	writer := r.writer
 	call("post", map[string]any{"cid": "general", "text": "@writer go"})
 	eventually(t, "the turn", func() bool { return statusOfAgent(call, writer)["state"] == "working" })
-	// The stop reaches the node, which stops as its service also stops.
-	r.set(func(n *fakeAgents) { n.convs["conv1"][len(n.convs["conv1"])-1] = map[string]any{"interrupted": true} })
+	// The stop reaches the node, which stops as its service also stops. The
+	// cut-off answer comes only from the stop: set before it, the service
+	// could read it first and the stop found no turn.
+	r.set(func(n *fakeAgents) { n.stopCuts = true })
 	call("agent_control", map[string]any{"mid": writer, "action": "stop_turn"})
 	r.set(func(n *fakeAgents) { n.hold = false })
 	eventually(t, "ready", func() bool { return statusOfAgent(call, writer)["state"] == "ready" })

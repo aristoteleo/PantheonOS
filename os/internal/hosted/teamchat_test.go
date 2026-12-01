@@ -42,11 +42,14 @@ type fakeAgents struct {
 	release chan struct{}
 	convs   map[string][]map[string]any
 	stopped []string
-	deletes []map[string]any // agent_delete calls (an agent deleted with its conversation)
-	setups  []map[string]any
-	files   map[string]int64
-	detect  []any
-	seq     int
+	// stopCuts: agent_stop also stops the node's service, so the turn ends
+	// as one it cut off ("Interrupted: …") instead of a plain stop.
+	stopCuts bool
+	deletes  []map[string]any // agent_delete calls (an agent deleted with its conversation)
+	setups   []map[string]any
+	files    map[string]int64
+	detect   []any
+	seq      int
 	// fleets: each node's Fleet (nil: every node is in every Fleet); a node
 	// asked for through another Fleet is not listed there and does not
 	// answer. calls: "fleet node method" of each call.
@@ -143,7 +146,11 @@ func (f *fakeAgents) Call(_ context.Context, fleet string, node, method string, 
 	case "agent_stop":
 		f.stopped = append(f.stopped, str(args["conversation_id"]))
 		id := str(args["conversation_id"])
-		f.convs[id] = append(f.convs[id], map[string]any{"stopped": true})
+		if f.stopCuts {
+			f.convs[id] = append(f.convs[id], map[string]any{"interrupted": true})
+		} else {
+			f.convs[id] = append(f.convs[id], map[string]any{"stopped": true})
+		}
 		return map[string]any{"success": true}, nil
 	case "agent_conversation":
 		id := str(args["conversation_id"])
