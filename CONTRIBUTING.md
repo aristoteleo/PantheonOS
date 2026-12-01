@@ -12,7 +12,7 @@ By participating, you agree to abide by our
 
 - **Documentation:** https://pantheonos.readthedocs.io/en/latest/
 - **Ask a question or propose an idea:** [GitHub Discussions](https://github.com/aristoteleo/PantheonOS/discussions)
-- **Chat:** [Slack](https://join.slack.com/t/pantheonos/shared_invite/zt-3bmj318fo-vAWtJA01VkcqyHsleduFjQ) · [Discord](https://discord.com/invite/UHsuzAyz)
+- **Chat:** [Slack](https://join.slack.com/t/pantheonos/shared_invite/zt-3bmj318fo-vAWtJA01VkcqyHsleduFjQ)
 - **Report a bug or request a feature:** [open an issue](https://github.com/aristoteleo/PantheonOS/issues)
 - **Package:** https://pypi.org/project/pantheon-agents
 
