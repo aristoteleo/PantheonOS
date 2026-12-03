@@ -214,6 +214,7 @@ jobs:
         shell: bash
         env:
           SIGNING: ${{ steps.signing.outputs.enabled }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
@@ -228,6 +229,11 @@ jobs:
           prerelease=false
           case "$RELEASE_TAG" in *-alpha*|*-beta*|*-rc*|*-native*|*-model*|*-staging*) prerelease=true ;; esac
           notarized=true
+          # The helper comes from the workflow's own commit, so rebuilding an
+          # older tag (one from before the helper existed) works too.
+          NOTARIZE="$RUNNER_TEMP/notarize.sh"
+          git show "${WORKFLOW_SHA}:os/scripts/notarize.sh" > "$NOTARIZE"
+          chmod +x "$NOTARIZE"
           # Build and sign both bundles, submit both, then wait for both:
           # Apple works on them side by side, and a slow answer (a new
           # account's first submissions can take hours) only makes this step
@@ -252,7 +258,7 @@ jobs:
               codesign --force --sign "${APPLE_SIGNING_IDENTITY}" --timestamp --options runtime "$app"
               codesign --verify --strict --deep "$app"
               (cd "dist/${arch}" && ditto -c -k --keepParent "Pantheon Fleet.app" "../notarize-${arch}.zip")
-              scripts/notarize.sh submit "dist/notarize-${arch}.zip" > "dist/notarize-${arch}.id" || rm -f "dist/notarize-${arch}.id"
+              "$NOTARIZE" submit "dist/notarize-${arch}.zip" > "dist/notarize-${arch}.id" || rm -f "dist/notarize-${arch}.id"
               rm -f "dist/notarize-${arch}.zip"
             else
               # No Developer ID certificate configured: keep the bundle
@@ -265,7 +271,7 @@ jobs:
           for arch in arm64 amd64; do
             app="dist/${arch}/Pantheon Fleet.app"
             if [ "${SIGNING}" = true ]; then
-              if [ -s "dist/notarize-${arch}.id" ] && scripts/notarize.sh wait "$(cat "dist/notarize-${arch}.id")" 120; then
+              if [ -s "dist/notarize-${arch}.id" ] && "$NOTARIZE" wait "$(cat "dist/notarize-${arch}.id")" 120; then
                 xcrun stapler staple "$app"
                 spctl --assess --type execute --verbose "$app"
               elif [ "$prerelease" = true ]; then
