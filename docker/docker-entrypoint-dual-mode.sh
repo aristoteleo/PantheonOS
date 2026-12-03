@@ -746,6 +746,15 @@ EOF
     if [ -n "$NODE_APPS" ] && ! echo ",$NODE_APPS," | grep -q ",chatroom,"; then
         echo "[launch] node apps [$NODE_APPS]: no chatroom here — runner holds the node"
         _ts "node ready: holding on the fleet runner (no worker on this node)"
+        # An Agent App brain (the Hub hands only those the state credential)
+        # stages the user's classic-sandbox chats for the Agent App to import
+        # (pantheon/chatroom/classic_import.py). In the background: it reads
+        # the classic volume through the Hub, which can take a while, and the
+        # Agent App imports whenever the stage is there.
+        if [ -n "${PANTHEON_STATE_URL:-}" ] && [ -n "${PANTHEON_STATE_TOKEN:-}" ]; then
+            ( "${PANTHEON_RUNTIME_PYTHON:-python}" -m pantheon.chatroom.classic_import stage \
+                >> /tmp/classic-import.log 2>&1 & )
+        fi
         # A runner that stops within its first minute is started again (twice
         # at most): a brand-new account's first Workspace once lost its runner
         # seconds after boot and then waited minutes for the hub's next node
