@@ -3,21 +3,61 @@
 No ambient bus, platform service or legacy ChatRoom is constructed. The prepared
 snapshot supplies models and scoped allocation; App data owns event replay.
 """
+import asyncio
 from copy import deepcopy
 from dataclasses import asdict
+from pathlib import Path
 
 from pantheonos.appkit.toolset_backend import register_toolset
+from pantheon.chatroom.classic_import import BRAIN_HOME, STAGE_NAME, ClassicChats
 from pantheon.chatroom.event_store import AgentEventStore
 from pantheon.chatroom.launch import ConfiguredAgentApplication
 from pantheon.chatroom.settings_document import AgentSettingsDocument
 from pantheon.chatroom.skill_files import AgentSkillFiles
 from pantheonos.toolset import tool
 from pantheon.internal.memory.memory import _ALL_CONTEXTS
+from pantheonos.utils.log import logger
 from pantheonos.utils.misc import run_func
 from pantheonos.utils.owned_io import run_owned_io
 
 
 class NativeAgentApplication(ConfiguredAgentApplication):
+    #: Where the brain entrypoint stages the user's classic-sandbox chats
+    #: (classic_import.stage); absent anywhere else, which imports nothing.
+    classic_stage = BRAIN_HOME / STAGE_NAME
+
+    def _classic_chats(self):
+        if getattr(self, '_classic_import', None) is None:
+            default = self.app_data.projects.default_project or self.app_data.projects.active_project
+            if default is None or not self.classic_stage.is_dir():
+                return None
+            self._classic_import = ClassicChats(self.classic_stage,
+                Path(self.app_data.project_memory_dir(default.path)), self.app_data.root / 'classic-import.json')
+            self._classic_import_lock = asyncio.Lock()
+        return self._classic_import
+
+    async def import_classic_chats(self) -> int:
+        """Copy staged classic chats this App has not handled yet (never raises)."""
+        importer = self._classic_chats()
+        if importer is None:
+            return 0
+        async with self._classic_import_lock:
+            try:
+                return await asyncio.to_thread(importer.import_new, frozenset(self._retiring_chats))
+            except Exception as error:
+                logger.warning(f'Classic chats were not imported: {error}')
+                return 0
+
+    @tool
+    async def list_chats(self, project_name: str | None = None) -> dict:
+        """List all the chats, optionally filtered by project.
+
+        A user moved here from the classic sandbox finds their classic chats
+        in the default project (staged by the brain at boot, imported once).
+        """
+        await self.import_classic_chats()
+        return await super().list_chats(project_name)
+
     @tool(exclude=True)
     async def pantheon_command(self, token: str, request: dict) -> dict:
         """A request of the pantheon command that one of this App's agents
