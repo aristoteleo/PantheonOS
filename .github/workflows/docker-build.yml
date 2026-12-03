@@ -58,8 +58,57 @@ jobs:
     uses: ./.github/workflows/speech-image.yml
     secrets: inherit
 
+  # Every image main publishes gets its own Fleet release, so the node
+  # version a Workspace reports always has binaries behind it: tag the next
+  # patch version here, before the image reads it, and start the release
+  # (a tag pushed with GITHUB_TOKEN starts no workflow by itself). A commit
+  # that already carries a version tag was released by that tag's push.
+  # Setting the repository variable FLEET_AUTO_RELEASE to false turns this
+  # off; tags pushed by hand keep working either way.
+  fleet-tag:
+    name: Tag the Fleet release
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.FLEET_AUTO_RELEASE != 'false' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    concurrency:
+      group: fleet-tag
+      cancel-in-progress: false
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tag the next patch version and start its release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --force --tags origin
+          stable='^fleet-v[0-9]+\.[0-9]+\.[0-9]+$'
+          if own=$(git tag --points-at HEAD --list 'fleet-v*' | grep -E "$stable"); then
+            echo "HEAD is already $(echo "$own" | sort -V | tail -1); that tag's push released it"
+            exit 0
+          fi
+          last=$(git tag --list 'fleet-v*' | grep -E "$stable" | sort -V | tail -1)
+          version=${last#fleet-v}
+          next="fleet-v${version%.*}.$(( ${version##*.} + 1 ))"
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              tag -a "$next" -m "Pantheon-Fleet ${next#fleet-v}" HEAD
+          git push origin "refs/tags/$next"
+          gh workflow run fleet-release.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f tag="$next" -f update_latest=true
+          echo "Tagged $next on $(git rev-parse --short HEAD) and started its Fleet release"
+
   build-and-push:
-    if: ${{ !inputs.scan_digest && inputs.speech_image != true }}
+    needs: fleet-tag
+    # Runs whether the tag job ran, was skipped (not a main push) or failed:
+    # the image matters more than its version label.
+    if: ${{ !cancelled() && !inputs.scan_digest && inputs.speech_image != true }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
