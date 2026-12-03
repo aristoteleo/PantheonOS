@@ -23,7 +23,7 @@ dependency_client host_lifecycle owner_journal proxy reflect registry runtime_co
 schema toolset_backend'''.split()
 # The owner's default Agent dependencies, which the Agent applies.
 TEAM_MODULES = ['__init__', 'agent_defaults']
-CHAT_MODULES = '''__init__ app_data app_models application command_gateway data_transition data_format environment event_hooks
+CHAT_MODULES = '''__init__ app_data app_models application classic_import command_gateway data_transition data_format environment event_hooks
 event_store execution_engine execution_service export launch lifecycle native owner_notify routed_memory runtime settings_document
 skill_catalog skill_files special_agents terminal_frontend thread token_stats view_services'''.split()
 MODEL_MODULES = '''__init__ client dependency direct direct_session errors http_pool
