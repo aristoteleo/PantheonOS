@@ -1,0 +1,107 @@
+name: Agent App release
+
+# Builds an Agent App release set for one Hub with scripts/agent-release/release.sh
+# and, when asked, publishes it as the GitHub release agent-app-v<version>:
+# a prerelease for staging, a release never marked latest for prod. Nothing is
+# deployed: a Hub runs a release only once its deploy config pins the URL and
+# sha256 this prints.
+#
+# The Agent window and the Notebook frontend come from Nanguage/pantheon-ui
+# (private), read with the read-only deploy key in PANTHEON_UI_DEPLOY_KEY.
+#
+#   gh workflow run agent-release.yml -f version=0.9.175 -f environment=prod -f ui_ref=<commit>
+#   gh workflow run agent-release.yml -f version=0.9.175 -f environment=prod -f ui_ref=<commit> -f publish=true
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Agent App version (MAJOR.MINOR.PATCH, never published before)'
+        required: true
+      environment:
+        description: 'The Hub this release set is built for'
+        required: true
+        type: choice
+        options: [staging, prod]
+      ui_ref:
+        description: 'pantheon-ui commit the frontends are built from'
+        required: true
+      publish:
+        description: 'Publish the GitHub release (otherwise build and check only)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: agent-release-${{ inputs.version }}
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: pantheon-ui at ${{ inputs.ui_ref }}
+        uses: actions/checkout@v4
+        with:
+          repository: Nanguage/pantheon-ui
+          ref: ${{ inputs.ui_ref }}
+          ssh-key: ${{ secrets.PANTHEON_UI_DEPLOY_KEY }}
+          path: .release-ui
+          persist-credentials: false
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: os/go.mod
+          cache-dependency-path: os/go.sum
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.32.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: .release-ui/pnpm-lock.yaml
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v2
+
+      - name: Dependencies
+        run: |
+          uv sync --extra dev
+          (cd .release-ui && pnpm install --frozen-lockfile)
+
+      - name: Build and check${{ inputs.publish && ', then publish' || '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHON: ${{ github.workspace }}/.venv/bin/python
+          VERSION: ${{ inputs.version }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          PUBLISH: ${{ inputs.publish && '--publish' || '' }}
+        run: |
+          scripts/agent-release/release.sh "$VERSION" "$ENVIRONMENT" .release-ui "$RUNNER_TEMP/agent-release" $PUBLISH
+          {
+            echo "### Agent App $VERSION ($ENVIRONMENT)"
+            echo "release set sha256: \`$(cat "$RUNNER_TEMP/agent-release/release.sha")\`"
+            echo "runtime $(git rev-parse --short=12 HEAD), pantheon-ui $(git -C .release-ui rev-parse --short=12 HEAD), published: ${PUBLISH:-no}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the build
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-release-${{ inputs.version }}-${{ inputs.environment }}
+          path: |
+            ${{ runner.temp }}/agent-release/up
+            ${{ runner.temp }}/agent-release/release.sha
+            ${{ runner.temp }}/agent-release/*.log
+          if-no-files-found: ignore
+          retention-days: 30
