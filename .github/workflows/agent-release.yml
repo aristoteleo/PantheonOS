@@ -82,7 +82,8 @@ jobs:
 
       - name: Dependencies
         run: |
-          uv sync --extra dev
+          # The lockfile as committed: a re-lock would leave the tree dirty.
+          uv sync --frozen --extra dev
           (cd .release-ui && pnpm install --frozen-lockfile)
 
       - name: Build and check${{ inputs.publish && ', then publish' || '' }}

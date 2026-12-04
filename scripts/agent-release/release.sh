@@ -42,8 +42,10 @@ HUB=$(value VITE_API_BASE_URL "$CONFIG")
 OTHER_HUB=$(value VITE_API_BASE_URL "$HERE/$OTHER.env")
 
 # Inputs: committed, clean, and (to publish) the commit is on GitHub.
-[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ] || { echo "runtime has uncommitted changes" >&2; exit 1; }
-[ -z "$(git -C "$UI" status --porcelain --untracked-files=no)" ] || { echo "ui has uncommitted changes" >&2; exit 1; }
+DIRTY=$(git -C "$ROOT" status --porcelain --untracked-files=no)
+[ -z "$DIRTY" ] || { echo "runtime has uncommitted changes:"$'\n'"$DIRTY" >&2; exit 1; }
+DIRTY=$(git -C "$UI" status --porcelain --untracked-files=no)
+[ -z "$DIRTY" ] || { echo "ui has uncommitted changes:"$'\n'"$DIRTY" >&2; exit 1; }
 LOCAL_ENV=$(git -C "$UI" ls-files --others --exclude-standard --ignored --directory | grep -E '(^|/)\.env' || true)
 [ -z "$LOCAL_ENV" ] || { echo "ui has local env files Vite would read: $LOCAL_ENV" >&2; exit 1; }
 [ -d "$UI/node_modules" ] || { echo "ui has no node_modules (pnpm install --frozen-lockfile)" >&2; exit 1; }
