@@ -95,6 +95,22 @@ jobs:
           path: test-results.xml
           retention-days: 5
 
+  release-contracts:
+    # Apart from the full suite: an Agent App release set only assembles when
+    # the controller's embedded manifests equal the Apps the release builds.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v2
+      - name: Embedded manifests match the built Apps
+        run: |
+          uv sync --extra dev
+          uv run pytest -q tests/test_hosted_manifests.py
+
   speech-container:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.speech_container_only == true }}
     runs-on: ubuntu-latest
