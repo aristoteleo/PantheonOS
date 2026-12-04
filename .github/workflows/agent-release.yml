@@ -9,8 +9,8 @@ name: Agent App release
 # The Agent window and the Notebook frontend come from Nanguage/pantheon-ui
 # (private), read with the read-only deploy key in PANTHEON_UI_DEPLOY_KEY.
 #
-#   gh workflow run agent-release.yml -f version=0.9.175 -f environment=prod -f ui_ref=<commit>
-#   gh workflow run agent-release.yml -f version=0.9.175 -f environment=prod -f ui_ref=<commit> -f publish=true
+#   gh workflow run agent-release.yml -f version=0.9.175 -f environment=prod -f ui_ref=<full commit sha>
+#   gh workflow run agent-release.yml -f version=0.9.175 -f environment=prod -f ui_ref=<full commit sha> -f publish=true
 
 on:
   workflow_dispatch:
@@ -24,7 +24,7 @@ on:
         type: choice
         options: [staging, prod]
       ui_ref:
-        description: 'pantheon-ui commit the frontends are built from'
+        description: 'pantheon-ui commit the frontends are built from (full 40-character SHA)'
         required: true
       publish:
         description: 'Publish the GitHub release (otherwise build and check only)'
@@ -42,6 +42,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Inputs
+        env:
+          UI_REF: ${{ inputs.ui_ref }}
+        run: |
+          [[ $UI_REF =~ ^[0-9a-f]{40}$ ]] || { echo "::error::ui_ref is a full 40-character pantheon-ui commit SHA"; exit 1; }
+
       - uses: actions/checkout@v4
 
       - name: pantheon-ui at ${{ inputs.ui_ref }}
