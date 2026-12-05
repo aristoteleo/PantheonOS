@@ -802,3 +802,52 @@ func TestAppThatAvoidsKindsWaitsForItsOwnNodeAndMovesHome(t *testing.T) {
 		t.Fatalf("moves its newest state home from the sandbox, not the brain's older one: %+v %+v", st, p.Status.Apps["agent"])
 	}
 }
+
+// An owner moved to the classic sandbox and back: their Workspace came back
+// under a new node identity, and an App whose data was on the old Workspace
+// waited for it forever (the Agent could not reach its model connector).
+func TestAnAppOnAReplacedWorkspaceIsPlacedAgain(t *testing.T) {
+	w, d := readyWorld(t)
+	p := PlanDeployment(d, testRelease(revAgent), w.view)
+	if got := p.Status.Apps["files"]; got.DataNode != "sandbox" || got.DataKind != "sandbox" || len(got.DataCaps) != 3 {
+		t.Fatalf("files records its data node and what it is: %+v", got)
+	}
+	d.Status = p.Status
+	// The Workspace went away: its registry record expired.
+	delete(w.view.Nodes, "sandbox")
+	p = PlanDeployment(d, testRelease(revAgent), w.view)
+	if _, ok := steps(p)["files"]; ok || !strings.Contains(p.Status.Apps["files"].Reason, "data is there") {
+		t.Fatalf("a paused Workspace is waited for: %+v %+v", steps(p)["files"], p.Status.Apps["files"])
+	}
+	// A node of another kind or capabilities does not replace it (the classic
+	// sandbox joins the Fleet as a plain sandbox node).
+	empty := func(id string) *lifecycle.Ledger {
+		return &lifecycle.Ledger{Owner: "f_1", Node: id, Installations: map[string]*lifecycle.Installation{},
+			Instances: map[string]*lifecycle.Instance{}, Operations: map[string]*lifecycle.Operation{}}
+	}
+	w.view.Nodes["classic"] = NodeView{ID: "classic", Kind: "sandbox", Platform: "linux-amd64", Caps: []string{"proc", "net"}, Ledger: empty("classic")}
+	p = PlanDeployment(d, testRelease(revAgent), w.view)
+	if _, ok := steps(p)["files"]; ok || !strings.Contains(p.Status.Apps["files"].Reason, "data is there") {
+		t.Fatalf("not replaced by a different node: %+v %+v", steps(p)["files"], p.Status.Apps["files"])
+	}
+	delete(w.view.Nodes, "classic")
+	// Replaced: a Workspace with a new identity is online.
+	w.view.Nodes["sandbox-2"] = NodeView{ID: "sandbox-2", Kind: "sandbox", Platform: "linux-amd64",
+		Caps: []string{"net", "fs:workspace", "proc"}, Ledger: empty("sandbox-2")}
+	p = PlanDeployment(d, testRelease(revAgent), w.view)
+	if s := steps(p)["files"]; s.Node != "sandbox-2" {
+		t.Fatalf("placed on the new Workspace: %+v %+v", s, p.Status.Apps["files"])
+	}
+	if got := p.Status.Apps["agent"]; got.NodeID != "brain" || got.State != "ready" {
+		t.Fatalf("the Agent stays: %+v", got)
+	}
+	// An owner's own computer is never judged replaced by a twin.
+	s := d.Status.Apps["files"]
+	s.DataKind = "machine"
+	d.Status.Apps["files"] = s
+	w.view.Nodes["sandbox-2"] = NodeView{ID: "sandbox-2", Kind: "machine", Platform: "linux-amd64",
+		Caps: s.DataCaps, Ledger: empty("sandbox-2")}
+	if p := PlanDeployment(d, testRelease(revAgent), w.view); !strings.Contains(p.Status.Apps["files"].Reason, "data is there") {
+		t.Fatalf("a computer is waited for: %+v", p.Status.Apps["files"])
+	}
+}
