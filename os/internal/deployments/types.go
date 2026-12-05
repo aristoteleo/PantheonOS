@@ -126,6 +126,11 @@ type AppStatus struct {
 	// that node is away the App waits for it instead of starting empty on
 	// another node; its owner can still place it elsewhere explicitly.
 	DataNode string `json:"data_node,omitempty"`
+	// DataKind and DataCaps describe that node, so a node the platform
+	// replaced under a new identity (a Workspace sandbox, a brain pod) is
+	// recognized after its registry record has expired.
+	DataKind string   `json:"data_kind,omitempty"`
+	DataCaps []string `json:"data_caps,omitempty"`
 }
 
 type Condition struct {

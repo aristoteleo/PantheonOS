@@ -40,6 +40,43 @@ type View struct {
 	Lost map[string]bool
 }
 
+// replacedKinds are the nodes the platform runs for an owner, one of each: a
+// Workspace sandbox and a brain pod. Another of the same kind and capabilities
+// online means the platform replaced the node under a new identity, so it
+// will not return. An owner's own computers can be alike, so they are never
+// judged replaced.
+var replacedKinds = []string{"sandbox", "pod"}
+
+func sameCaps(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	x, y := slices.Clone(a), slices.Clone(b)
+	slices.Sort(x)
+	slices.Sort(y)
+	return slices.Equal(x, y)
+}
+
+// dataReplaced reports whether the node holding the App's data is away and
+// the platform has replaced it: another node of its kind and capabilities is
+// online. (A node's registry record expires when it goes away, so its kind
+// and capabilities are the ones recorded with the App's status.)
+func (p *appPlanner) dataReplaced() bool {
+	home := p.prev.DataNode
+	if home == "" || !slices.Contains(replacedKinds, p.prev.DataKind) {
+		return false
+	}
+	if _, online := p.v.Nodes[home]; online {
+		return false
+	}
+	for id, n := range p.v.Nodes {
+		if id != home && n.Kind == p.prev.DataKind && sameCaps(n.Caps, p.prev.DataCaps) {
+			return true
+		}
+	}
+	return false
+}
+
 type StepKind string
 
 const (
@@ -694,6 +731,7 @@ func (p *appPlanner) start(identities map[string]apptransport.Binding) result {
 	// Status names the generation the start will run (prepared + 1).
 	s.InstanceID, s.Generation = p.target.ID, int64(p.target.Generation)+1
 	s.DataNode = p.node
+	s.DataKind, s.DataCaps = p.v.Nodes[p.node].Kind, slices.Clone(p.v.Nodes[p.node].Caps)
 	if busy, _ := pending(p.ledger, id); busy {
 		return result{status: s}
 	}
@@ -725,6 +763,7 @@ func (p *appPlanner) steady(identities map[string]apptransport.Binding) (deploym
 	s.InstanceID, s.Generation = p.target.ID, int64(p.target.Generation)
 	s.Attempts, s.NextAttempt = 0, 0
 	s.DataNode = p.node
+	s.DataKind, s.DataCaps = p.v.Nodes[p.node].Kind, slices.Clone(p.v.Nodes[p.node].Caps)
 	if adopted {
 		// Started by an earlier pass whose status write was lost, or by an
 		// earlier coordinator: its dependencies are taken as they are now.
@@ -1211,12 +1250,15 @@ func (p *appPlanner) place(variants map[string]Variant) (string, string) {
 	// A replaced brain pod or a resumed workspace comes back as the same node
 	// with the App's data; starting the App empty elsewhere meanwhile would
 	// hide that data, and strand what it wrote there once it moved back.
-	if home := p.prev.DataNode; home != "" {
+	// A node the platform replaced under a new identity never returns: the
+	// App is placed again (its data on that node is unreachable either way).
+	replaced := p.dataReplaced()
+	if home := p.prev.DataNode; home != "" && !replaced {
 		if _, online := p.v.Nodes[home]; !online {
 			return "", "waiting for node " + home + " to return (the App's data is there); placing it on another node starts it there without that data"
 		}
 	}
-	if current := p.prev.NodeID; current != "" && !p.v.Lost[current] {
+	if current := p.prev.NodeID; current != "" && !p.v.Lost[current] && !(replaced && current == p.prev.DataNode) {
 		if _, online := p.v.Nodes[current]; !online {
 			return "", "waiting for node " + current + " to return"
 		}
