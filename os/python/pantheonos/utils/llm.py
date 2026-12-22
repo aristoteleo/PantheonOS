@@ -451,10 +451,11 @@ async def acompletion_responses(
             raise RuntimeError('This Agent App has no credential for the selected model')
         # An explicit default also prevents OPENAI_BASE_URL from choosing a route.
         resolved_base = resolved_base or 'https://api.openai.com/v1'
-    if resolved_base:
-        client = AsyncOpenAI(base_url=resolved_base, api_key=resolved_key,
-                             **({'organization': '', 'project': ''} if scope is not None else {}))
-    elif scope is None:
+        from .adapters.openai_adapter import make_scoped_openai_client
+        client = make_scoped_openai_client(base_url=resolved_base, api_key=resolved_key)
+    elif resolved_base:
+        client = AsyncOpenAI(base_url=resolved_base, api_key=resolved_key)
+    else:
         client = AsyncOpenAI()
 
     try:
