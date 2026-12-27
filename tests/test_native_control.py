@@ -8,8 +8,11 @@ from unittest.mock import Mock
 
 import pytest
 from PIL import Image
-from Xlib import X
-from Xlib.ext import xtest
+
+# python-xlib belongs to the Desktop App's own environment, not the platform's.
+pytest.importorskip("Xlib")
+from Xlib import X  # noqa: E402
+from Xlib.ext import xtest  # noqa: E402
 
 from pantheonos.appkit.builtin.desktop.native_control import NativeWindowController
 

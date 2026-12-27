@@ -1595,8 +1595,8 @@ func TestAFollowUpWakesTheAgentThatJustAnswered(t *testing.T) {
 	nodes := newFakeAgents()
 	nodes.hold = true
 	tc := teamOn(t, url, nodes)
-	now := time.Now()
-	tc.now = func() time.Time { return now }
+	clock := &fakeClock{now: time.Now()}
+	tc.now = clock.Now
 	h, mine, _ := teamHost(t, tc)
 	writer := makeAgent(t, h, mine, "Writer", "n_mac", "claude", nil)
 	coder := makeAgent(t, h, mine, "Coder", "n_ws", "codex", nil)
@@ -1632,7 +1632,7 @@ func TestAFollowUpWakesTheAgentThatJustAnswered(t *testing.T) {
 	if r := tc.asTurn(context.Background(), fleetID, agentRequest{MID: writer, Token: token, Op: "post", Args: []string{"docs"}, Text: "Section 3."}); r.Code != 0 {
 		t.Fatalf("%v", r)
 	}
-	now = now.Add(tcFollowUpWindow + time.Minute)
+	clock.Add(tcFollowUpWindow + time.Minute)
 	call(t, h, mine, "post", map[string]any{"cid": ch, "text": "thinking out loud"})
 	time.Sleep(50 * time.Millisecond)
 	if q := queue(writer); q != float64(1) {
@@ -1650,8 +1650,8 @@ func TestAFollowUpIsOnlyTheNextLineOfTheExchange(t *testing.T) {
 	nodes := newFakeAgents()
 	nodes.hold = true
 	tc := teamOn(t, url, nodes)
-	now := time.Now()
-	tc.now = func() time.Time { return now }
+	clock := &fakeClock{now: time.Now()}
+	tc.now = clock.Now
 	h, mine, _ := teamHost(t, tc)
 	writer := makeAgent(t, h, mine, "Writer", "n_mac", "claude", nil)
 	coder := makeAgent(t, h, mine, "Coder", "n_ws", "codex", nil)
@@ -1685,34 +1685,34 @@ func TestAFollowUpIsOnlyTheNextLineOfTheExchange(t *testing.T) {
 	answer("In docs/draft.md.")
 
 	// Right after the answer, the person's next line continues the exchange.
-	now = now.Add(30 * time.Second)
+	clock.Add(30 * time.Second)
 	if w := woke("and which section is new?"); len(w) != 1 || w[0] != writer {
 		t.Fatalf("the next line right after the answer: woke %v", w)
 	}
 	// A line that opens by naming someone else (no @) is for them.
 	answer("Section 3.")
-	now = now.Add(20 * time.Second)
+	clock.Add(20 * time.Second)
 	if w := woke("Coder, can you check section 3?"); len(w) != 0 {
 		t.Fatalf("a line addressed to Coder by name: woke %v", w)
 	}
 	// Minutes after the answer, an unaddressed line is a new topic: it waits for the check-in.
 	answer("Section 4 is new too.")
-	now = now.Add(tcFollowUpWindow + time.Minute)
+	clock.Add(tcFollowUpWindow + time.Minute)
 	if w := woke("does anyone know when the review is?"); len(w) != 0 {
 		t.Fatalf("a line %v after the answer: woke %v", tcFollowUpWindow+time.Minute, w)
 	}
 	// "ok" right after an answer still reaches the agent (it decides, and skips), but a line
 	// long after the answer is not a follow-up because the person's own "ok" came in between.
 	answer("Section 5 is the appendix.")
-	now = now.Add(20 * time.Second)
+	clock.Add(20 * time.Second)
 	woke("ok")
-	now = now.Add(12 * time.Minute)
+	clock.Add(12 * time.Minute)
 	if w := woke("lunch at noon?"); len(w) != 0 {
 		t.Fatalf("a line 12 minutes after the answer (the person's own line between): woke %v", w)
 	}
 	// Opening with the agent's own name is for it.
 	answer("Noted.")
-	now = now.Add(20 * time.Second)
+	clock.Add(20 * time.Second)
 	if w := woke("Writer, also add a summary"); len(w) != 1 || w[0] != writer {
 		t.Fatalf("a line addressed to Writer by name: woke %v", w)
 	}
