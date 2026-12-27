@@ -228,7 +228,9 @@ def test_entrypoint_legacy_branch_starts_a_loopback_runner():
     assert "pantheon node broker -a 127.0.0.1" in legacy
     up = re.search(r"pantheon node up --nats .*?--no-capture-setup", legacy, re.S).group(0)
     assert "--controller" not in up
-    # The pre-Agent-App join, kept as it was: a plain node, no Files.
+    # The pre-Agent-App join: a plain node for transfers, no Files, and no
+    # Apps (its owner's Agent App deployment must not place one here).
     join = re.search(r"pantheon node up --controller .*?--no-capture-setup", legacy, re.S).group(0)
-    assert '--name "sandbox-${ID_HASH}"' in join and "--no-files" in join
+    assert '--name "sandbox-${ID_HASH}"' in join and "--no-files" in join and "--no-apps" in join
+    assert "--no-apps" not in up
     assert "fs:workspace" not in join
