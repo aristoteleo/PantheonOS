@@ -1,0 +1,234 @@
+# Desktop client (thin)
+
+Status: design for review, 2026-12-27. Nothing in this document is released.
+Phase 1 has started on `pantheon-ui` branch `feat/desktop-thin-client`
+(section 5).
+
+The desktop client is a native window onto a hosted PantheonOS account. It
+holds no Agent, no Python backend and no NATS server. The account's Agent runs
+in the cloud as it does for the web; the client adds two things the browser
+cannot: a native shell (windows, menu, deep-link sign-in, updates) and this
+computer as a node of the account's Fleet.
+
+A fully local product (no Hub, private controller and runner) is a separate
+piece of work. Its building block is `pantheon local`
+(`docs/os/local-app-profile.md`). It is out of scope here.
+
+## 1. What exists
+
+The client is already in `pantheon-ui` on `main` and has never been released.
+
+| Part | Where | State |
+|---|---|---|
+| Native shell | `src-tauri/tauri.conf.json`, `src-tauri/src/client_shell.rs` | Product `Pantheon`, identifier `com.aristoteleo.pantheon`, three views: Home (`launcher.html`), Desktop (`index.html`), Atrium (`desktop.html`). No bundled backend. |
+| Build | `scripts/build-client-desktop.mjs` | Forces Hub mode. The Hub URL is fixed at build time (`VITE_API_BASE_URL`). |
+| Sign-in | `src/utils/oauthDesktop.ts`, Hub `api/oauth.py` | System browser, then `pantheon://oauth/callback` with the session token. The Hub already allows the client's origins. |
+| This computer | `src-tauri/src/local_fleet.rs` | macOS only. Starts an installed and configured Pantheon Fleet. Never installs it and never joins it. Other systems report "unsupported". |
+| Updates | `src/composables/useAppUpdater.ts` | Reads `desktop-latest/latest.json`. Only the classic chat page shows it. |
+| Release | `.github/workflows/release-desktop.yml` | Still written for the old client (section 3). |
+
+The released desktop app is the old one: `desktop-v0.3.8` (2026-08-25),
+product `pantheon-desktop`, with a bundled Python backend and NATS. It shares
+the identifier, the `pantheon://` scheme and the update feed with the new
+client. It can no longer be built from the runtime repository.
+
+## 2. What was checked (2026-12-27)
+
+A local unsigned build of `pantheon-ui` `main` (8d1fb06e) for macOS arm64,
+pointed at staging, under a separate identifier so it did not touch the
+installed app. Size: 44 MB. The session of a staging test account on the Agent
+App was placed in the client's storage for the test; the sign-in screens were
+not exercised.
+
+| Check | Result |
+|---|---|
+| Build and start | Pass. Home shows both views and the build label. |
+| Desktop view, account on the Agent App | Pass. Shows the Agent page with the account's chats. |
+| Send a message in the Desktop view | Pass. The Agent answered with the exact string asked for. |
+| Atrium view | Pass. Desktop, dock and the 15 Apps load. |
+| Terminal App in Atrium | Pass. Connected to the Cloud Workspace. |
+| Close a view | Pass. Returns to Home. |
+| "This computer" status | **Fail.** Home showed "Local Fleet started". The Fleet process left after about 2 s, and its saved membership was for a different account. |
+
+Not checked: OAuth and password sign-in in the client, the updater, Windows,
+Linux, a signed build, an account on the classic backend.
+
+The same checks on the branch build (73573972), same Mac and account:
+
+| Check | Result |
+|---|---|
+| "This computer" on Home | Pass. "This computer is not in your Fleet", with Retry. |
+| "This computer" in Atrium | Pass. The notice offers "Add this computer". |
+| Agent page in the Desktop view | Pass. It has the view switcher. |
+| OS Mode on the Agent page | Pass. Switches to the Atrium view. |
+
+Not checked on the branch build: a Mac with no Fleet, a node of this account
+online and offline (unit tests cover the three), the first-visit check for an
+account on the classic backend.
+
+## 3. Gaps
+
+Found by running it:
+
+1. **The Fleet status is wrong.** "Started" means only that a process appeared
+   within 10 s. The client does not look at which account the local node
+   belongs to, or whether the Hub sees it online.
+
+Found by reading the code, not yet confirmed by running:
+
+2. **No way to add this computer from the client.** The only path is the web
+   one: copy a command into Terminal. "Open Atrium / Fleet" on Home only
+   switches views.
+3. **The release workflow would fail.** It never sets `VITE_API_BASE_URL`, and
+   the client build stops without it. It also still builds the Python backend
+   that the client no longer bundles.
+4. **Releasing on the present feed moves every 0.3.8 user to the thin client.**
+   Same identifier, same feed. Those users would lose local mode with no
+   warning.
+5. **The first-visit check uses a relative address** (`src/rootSurface.ts`).
+   Inside the client that address is the app's own files, not the Hub, so an
+   account on the classic backend may be shown the Agent page first and
+   corrected only after a reload.
+6. **The Agent page has no view switcher** in the Desktop view and records
+   itself as the Atrium view, so "Last used" on Home is wrong.
+7. **Attaching a file on the classic chat page** copies it to a local path,
+   which a hosted sandbox never sees.
+8. **Updates and the build label** appear only on the classic chat page. An
+   account on the Agent App never sees an update.
+9. **Windows and Linux:** no Fleet companion, and no single-instance handling,
+   which those systems need for the sign-in link to reach the running app.
+10. **The session token is not renewed** by the client. When it ends the user
+    signs in again.
+11. **Links that open a new browser tab** (Recent Apps, All Apps and App pages
+    from the account menu) have no tab to open in the client.
+
+## 4. Design
+
+### 4.1 This computer as a node
+
+The client reports one of five states, from facts rather than from whether a
+process started:
+
+| State | How it is decided |
+|---|---|
+| Not installed | No Pantheon Fleet bundle (macOS) or `pantheon` binary (others). |
+| Not added | Fleet is installed, but has no membership for this account's fleet. |
+| Offline | A membership exists, but the Hub does not list its node as online. |
+| Online | The Hub lists the node of this membership as online. |
+| Not supported | The system has no companion yet. |
+
+The account's nodes come from the Hub (`GET /api/fleet/nodes`). This
+computer's node ids come from the `node_id` file of each membership: the
+state directory, and `fleets/<fleet id>/` for every other account. A node id
+is not a secret. The client never reads `fleet-state.json`, `node.key` or
+`fleet.creds`. A local node id that the Hub lists is a membership of this
+account; its status is the state. Two more states cover what cannot be known:
+"signed out" and "could not check" (the Hub did not answer).
+
+A node the client has just started is read again for up to 20 s before
+"offline" is the answer.
+
+Starting follows the state: with a membership for this account the client runs
+`up --fleet <fleet id>`, so a computer shared by two accounts starts the right
+one. "Offline" after a start offers Retry and names the reason when the node
+reports one (for example, a membership that has lapsed and needs adding again).
+
+### 4.2 Add this computer, from the client
+
+One button, "Add this computer", on Home and in the Fleet App. It is always an
+explicit action by the user; the client never installs or joins by itself.
+
+1. The client shows what will happen: Fleet is installed for this user, this
+   computer joins the account's Fleet, and which folders are shared (default:
+   none; the user can choose folders).
+2. If Fleet is not installed, the client downloads the release the Hub pins
+   (`install_url`, the same version the web command uses), checks it against
+   that release's `SHA256SUMS`, and on macOS also checks the code signature
+   and team. It installs to the same place as `install.sh`.
+3. The client asks the Hub for a join token (`POST /api/fleet/join-token`:
+   single use, 15 minutes) and starts the node with it.
+4. The client waits until the Hub lists the node online, then shows it.
+
+The join token must not appear in the process list. The node gains
+`--join-token-file <path>` (a 0600 file the node deletes after reading); the
+client uses it. This is the only runtime change the client needs.
+
+The node keeps its own identity and lifecycle: it is not a child of the client
+and keeps running when the client quits. "Remove this computer" in the Fleet
+App revokes it as today. Start at sign-in to the computer is a later option
+(section 5, phase 4).
+
+Capabilities stay the node defaults (`proc`, `net`, `display` where present,
+`fs:local` only when folders are shared). The Agent then reaches this computer
+through the computer picker, and Files through shared folders. Running the
+Workspace Apps on the user's own computer is not part of this design.
+
+### 4.3 Views
+
+Keep the three views. Fixes: the Agent page carries the view switcher and
+records the right view; the first-visit check asks the Hub by its full
+address; Home, the Agent page and Atrium all show an available update.
+
+### 4.4 Sign-in
+
+OAuth through the system browser stays. Password sign-in stays inside the
+client. Add single-instance handling so the sign-in link reaches the running
+app on Windows and Linux. Renewing the session without a new sign-in needs a
+Hub change and is left for later; the client shows a clear "signed out" state
+and returns to where the user was.
+
+### 4.5 Release and the old client
+
+The release workflow builds only the thin client: no backend job, the Hub URL
+and release channel set, macOS arm64 and x64, Windows x64, Linux deb. Signing
+and notarization use the present Apple team.
+
+Two ways to relate the thin client to the 0.3.8 app. This is the owner's
+decision (section 6).
+
+- **A. Side by side (recommended).** The thin client gets its own identifier,
+  its own update feed and its own sign-in scheme. Nobody on 0.3.8 is moved.
+  The old app stays as it is and gets one last notice that points to the new
+  client. Cost: one small Hub change (the desktop sign-in return accepts the
+  new scheme), and two apps exist for a while.
+- **B. Replace.** Keep the identifier and feed. Every 0.3.8 user is updated
+  into the thin client at their next update prompt. Their local chats and
+  projects stay on disk but the app no longer opens them. No Hub change.
+
+A is recommended because B cannot be undone for a user once their app updates,
+and the old app cannot be rebuilt to put back.
+
+## 5. Phases
+
+Each phase ends with checks on staging; production follows only with the
+owner's approval.
+
+1. **Correct what is there** (pantheon-ui only). Gaps 1, 5, 6, 8, 11. Checks:
+   the five states of 4.1 each shown truthfully on a Mac with no Fleet, with
+   another account's Fleet, and with this account's Fleet stopped and running;
+   an account on the classic backend opens the chat page first.
+   Done on the branch: gaps 1, 5 and 6, without starting the right membership
+   (`up --fleet`). Open: that, gaps 8 and 11, and the checks not yet run
+   (section 2).
+2. **Add this computer** (pantheon-ui, plus `--join-token-file` in the
+   runtime). Checks: from a Mac with no Fleet, one button to a node online in
+   the account's Fleet; the token is absent from the process list; a second
+   account on the same Mac gets its own membership; the Agent runs a command
+   on this computer; cancel at each step leaves nothing half-installed.
+3. **Release** (workflow, signing, feed, decision A or B). Checks: a signed,
+   notarized build installs on a clean Mac; OAuth sign-in returns to the app;
+   an older test build updates itself; with A, 0.3.8 on the same Mac is
+   untouched and its sign-in still returns to it.
+4. **Windows and Linux**, start at sign-in to the computer, session renewal.
+
+Gap 7 (attach on the classic chat page) is fixed in phase 1 if any account
+still opens that page in the client; otherwise the page is not offered there.
+
+## 6. Decisions for the owner
+
+1. **A or B** in 4.5: side by side, or replace 0.3.8.
+2. **May the client install Fleet and join this computer** on the user's
+   click (4.2)? The present code forbids both on purpose.
+3. **Which Hub the released client points at.** One build per Hub (production
+   only is the default), or a choice at first start for the Stanford origin.
+4. **Name and version of the first release** (default: `Pantheon` 0.4.0).
