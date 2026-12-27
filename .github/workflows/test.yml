@@ -68,11 +68,13 @@ jobs:
           # Set API key from GitHub Secrets (takes priority over .env)
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
+          # python-xlib: the Desktop App's native-window tests import it; it is
+          # that App's dependency, not one of the platform's.
           # List all tests for debugging
-          uv run pytest -v tests/ --collect-only -q 2>&1 | tail -20
+          uv run --with python-xlib pytest -v tests/ --collect-only -q 2>&1 | tail -20
 
           # Run tests with timeout, skipping tests that require external services or have async cleanup issues
-          uv run pytest -v tests/ \
+          uv run --with python-xlib pytest -v tests/ \
             --timeout=60 \
             --timeout-method=thread \
             --ignore=tests/test_learning.py \
