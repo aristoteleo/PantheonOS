@@ -388,13 +388,15 @@ else
         # The :prod image before Agent App joined the user's Fleet as a plain
         # node "sandbox-<id>", so the Fleet tools can transfer files to and
         # from this sandbox. Keep that join, and only that: no Files sharing,
-        # no Apps placed on it, nothing of the above routed through it.
+        # no Apps placed on it (--no-apps: the owner's Agent App deployment
+        # otherwise put its `web` App here, where it waited for good once this
+        # sandbox stopped), nothing of the above routed through it.
         if [ -n "${FLEET_CONTROLLER_URL:-}" ] && [ -n "${FLEET_KEY:-}" ]; then
             _ts "[fleet] joining fleet as node sandbox-${ID_HASH} (transfers only)"
             mkdir -p /tmp/fleet-node
             ( FLEET_NODE_CAPS= pantheon node up --controller "${FLEET_CONTROLLER_URL}" --key "${FLEET_KEY}" \
                   --name "sandbox-${ID_HASH}" --kind sandbox --caps proc,net \
-                  --state-dir /tmp/fleet-node --no-files --no-auto-update --no-capture-setup \
+                  --state-dir /tmp/fleet-node --no-files --no-apps --no-auto-update --no-capture-setup \
                   > /tmp/fleet-node.log 2>&1 & )
         fi
     elif [ -n "${FLEET_CONTROLLER_URL:-}" ] && command -v pantheon >/dev/null 2>&1; then

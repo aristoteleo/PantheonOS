@@ -382,20 +382,23 @@ RUN curl -fsSL https://xpra.org/xpra.asc -o /usr/share/keyrings/xpra.asc \
 #
 # Servers:
 # - context7 (npx @upstash/context7-mcp): ~100-200MB cache from npm
-# - biomcp (uv run --with biomcp-python): Python environment cache
+# - biomcp (uv run --with biomcp-python==0.7.3): Python environment cache
 RUN echo "Pre-warming context7 MCP server cache (downloading npm packages)..." && \
     npm install -g @upstash/context7-mcp && \
     npm cache clean --force && \
     echo "context7 cache pre-warmed"
 
-# Pre-warm the 'uv run --with biomcp-python' cache by running the exact same
+# Pre-warm the 'uv run --with biomcp-python==0.7.3' cache by running the exact same
 # command that MCP will use at runtime. Because UV_CACHE_DIR=/app/.uv-cache is
 # baked into the image, the downloaded wheels are available to every container
 # without hitting the network again.
 # Note: This creates /app/.uv-cache directory, but doesn't require application code.
+# Pinned, here and in factory/templates/mcp.json: 0.7.3 is the last release of
+# the Python library (1.0.0, 2026-12-21, is a compatibility package whose
+# `import biomcp` raises), and an unpinned run fetches whatever is newest.
 RUN echo "Pre-warming biomcp uv run cache into /app/.uv-cache..." \
     && mkdir -p /app/.uv-cache \
-    && cd /tmp && uv run --with biomcp-python python -c "import biomcp; print('biomcp ready')" \
+    && cd /tmp && uv run --with biomcp-python==0.7.3 python -c "import biomcp; print('biomcp ready')" \
     && echo "biomcp uv cache pre-warmed"
 
 # ============================================

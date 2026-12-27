@@ -174,7 +174,7 @@ Usage:
   pantheon node up   [--controller <url> --join-token <token>] [--name <name>]
                           [--labels a,b] [--workdir <dir>] [--no-dataplane]
                           [--share-dir <absolute-path> ...] [--no-files] [--no-capture-setup]
-                          [--group-platform-network modal-i6pn]
+                          [--no-apps] [--group-platform-network modal-i6pn]
   pantheon node capture doctor       (inspect native capture availability)
   pantheon node capture permissions  (open the native streaming permission guide)
   pantheon node credentials put --fleet <id> --name <name> --endpoint <url> --file <path>
@@ -217,6 +217,7 @@ func cmdUp(args []string) {
 	fs.Var(&shares, "share-dir", "share only these folders instead of home (repeatable; use '~' for home; saved locally)")
 	noFiles := fs.Bool("no-files", false, "turn off Files access and remember this choice (default: share home)")
 	noCaptureSetup := fs.Bool("no-capture-setup", false, "skip the macOS streaming permission guide (headless/unattended use)")
+	noApps := fs.Bool("no-apps", false, "host no Apps: the node joins for Tasks and Transfers only, and no deployment places an App on it")
 	noAutoUpdate := fs.Bool("no-auto-update", false, "do not install new Fleet releases automatically (machine Nodes update by default)")
 	systemPython := fs.Bool("system-python", os.Getenv("PANTHEON_SYSTEM_PYTHON") == "1",
 		"build App environments with this machine's python3 instead of the managed Python (~/.pantheon/runtime; machine Nodes)")
@@ -528,13 +529,20 @@ func cmdUp(args []string) {
 	if *kind == proto.KindMachine && !*systemPython {
 		useManagedPython(ctx)
 	}
-	must(r.EnableLifecycle(filepath.Join(*stateDir, "apps", *fleetID)))
-	if *localRPC {
-		must(r.EnableLocalDependencyRPC(*controllerURL))
-	}
-	if *controllerURL != "" {
-		if err := r.EnableServicesWithTLS(ctx, *controllerURL, controllerClient.TLSConfig()); err != nil {
-			fmt.Printf("App service gateway unavailable: %v\n", err)
+	// A node that hosts no Apps never advertises the App runtimes
+	// (app-lifecycle, ...), which is what placement reads: a deployment's
+	// Apps stay off it. An App placed on a node that keeps no state across
+	// restarts (a sandbox joined for Transfers) waited for that node forever
+	// once the sandbox stopped.
+	if !*noApps {
+		must(r.EnableLifecycle(filepath.Join(*stateDir, "apps", *fleetID)))
+		if *localRPC {
+			must(r.EnableLocalDependencyRPC(*controllerURL))
+		}
+		if *controllerURL != "" {
+			if err := r.EnableServicesWithTLS(ctx, *controllerURL, controllerClient.TLSConfig()); err != nil {
+				fmt.Printf("App service gateway unavailable: %v\n", err)
+			}
 		}
 	}
 	defer r.CloseLifecycle() //nolint:errcheck
