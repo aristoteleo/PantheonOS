@@ -138,8 +138,10 @@ def main():
     # The local ordinary-App host does not load Agent/UI modules or the legacy
     # model-key setup wizard. Existing CLI/UI commands retain their defaults.
     if len(sys.argv) > 1 and sys.argv[1] == 'local-setup':
-        from pantheonos.local.setup import main as setup
-        setup(sys.argv[2:])
+        # Not `as setup`: a local of that name would hide the module's setup
+        # command from the command table at the end of this function.
+        from pantheonos.local.setup import main as local_setup
+        local_setup(sys.argv[2:])
         return
     if len(sys.argv) > 1 and sys.argv[1] == 'local-update':
         from pantheonos.local.update import main as update
