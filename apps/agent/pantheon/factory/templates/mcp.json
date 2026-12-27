@@ -30,7 +30,7 @@
         // === Example 1: Local STDIO Server (Endpoint managed startup) ===
         "biomcp": {
             "type": "stdio",
-            "command": "uv run --with biomcp-python biomcp run",
+            "command": "uv run --with biomcp-python==0.7.3 biomcp run",
             "env": {
                 // Environment variable reference syntax: ${ENV_VAR_NAME}
                 // "NCI_API_KEY": "${NCI_API_KEY}"
