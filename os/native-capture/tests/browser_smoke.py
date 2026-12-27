@@ -41,7 +41,12 @@ async def main():
         try:
             await runtime.start()
             session = await runtime.launch('fixture', 'data:text/html,<title>Fleet Browser test</title><h1>Owned browser capture</h1>')
-            info = await runtime.info(session)
+            # The window exists before the page has loaded: wait for its title.
+            for _ in range(100):
+                info = await runtime.info(session)
+                if info['title']:
+                    break
+                await asyncio.sleep(0.1)
             assert info['title'] == 'Fleet Browser test', info
             assert session.frames, 'No native Browser frame'
             read = await runtime.dispatch('browser_read', {'page_id': session.id})
