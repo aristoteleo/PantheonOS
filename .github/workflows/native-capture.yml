@@ -11,7 +11,7 @@ jobs:
   peer:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-14]
+        os: [ubuntu-latest, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -21,7 +21,7 @@ jobs:
           cache-dependency-path: os/go.sum
       - run: go test -race ./internal/streamrtc
         working-directory: os
-      - if: matrix.os == 'macos-14'
+      - if: matrix.os == 'macos-15'
         run: go test -race ./cmd/pantheon
         working-directory: os
   windows:
@@ -52,7 +52,7 @@ jobs:
           name: native-capture-windows-${{ matrix.arch }}
           path: build/capture/Release/fleet-native-capture.exe
   macos:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - run: |
