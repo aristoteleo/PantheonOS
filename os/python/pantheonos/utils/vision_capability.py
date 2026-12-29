@@ -34,6 +34,7 @@ _KNOWN_CHAT_COMPLETIONS_ONLY = {
     "ollama",
     # openrouter mostly proxies Chat Completions; mark conservatively.
     "openrouter",
+    "trustedrouter",
 }
 
 

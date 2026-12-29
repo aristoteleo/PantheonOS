@@ -11,6 +11,7 @@ Overview
 Pantheon supports multiple model sources:
 
 - **OpenRouter** — a unified API aggregating 300+ models from dozens of providers.
+- **TrustedRouter** — a unified API whose gateway runs in attested hardware.
 - **Ollama** — locally hosted models running on your machine or a local server.
 - **Direct providers** — OpenAI, Anthropic, Google, Mistral, and others via their native
   APIs, configured with provider API keys.
@@ -78,6 +79,20 @@ OpenRouter usage appears on your OpenRouter dashboard. Pantheon does not aggrega
 modify OpenRouter billing — costs are passed through directly at the rates published in
 the catalog.
 
+TrustedRouter
+-------------
+
+`TrustedRouter <https://trustedrouter.com/>`_ also gives access to models from many
+providers with one key, set as ``TRUSTEDROUTER_API_KEY``. Its gateway is open source and
+runs in attested hardware, so you can `check the exact build
+<https://trust.trustedrouter.com/>`_ that handles your prompts.
+
+Use the ``trustedrouter/`` prefix with any id from its model list, such as
+``trustedrouter/z-ai/glm-5.3``. For unpublished data,
+``trustedrouter/trustedrouter/confidential`` only uses routes with attested provider
+compute, provider-side encryption and zero data retention. Other models follow the data
+policy of the provider that serves them.
+
 Ollama
 ------
 
@@ -138,6 +153,8 @@ Supported providers:
      - Key setting
    * - OpenRouter
      - ``OPENROUTER_API_KEY``
+   * - TrustedRouter
+     - ``TRUSTEDROUTER_API_KEY``
    * - OpenAI
      - ``OPENAI_API_KEY``
    * - Anthropic

@@ -202,6 +202,11 @@
         //         "high": ["openrouter/qwen/qwen3.7-max", "openrouter/x-ai/grok-4.3", "openrouter/anthropic/claude-sonnet-4-6"],
         //         "normal": ["openrouter/google/gemini-3.5-flash", "openrouter/mistralai/mistral-medium-3-5", "openrouter/google/gemini-2.5-flash"],
         //         "low": ["openrouter/openai/gpt-oss-120b", "openrouter/meta-llama/llama-3.3-70b-instruct"]
+        //     },
+        //     "trustedrouter": {
+        //         "high": ["trustedrouter/anthropic/claude-opus-5.5", "trustedrouter/moonshotai/kimi-k3.1-pro"],
+        //         "normal": ["trustedrouter/z-ai/glm-5.3", "trustedrouter/deepseek/deepseek-v4-pro"],
+        //         "low": ["trustedrouter/deepseek/deepseek-v4.1-flash", "trustedrouter/openai/gpt-oss-120b"]
         //     }
         // }
     },
