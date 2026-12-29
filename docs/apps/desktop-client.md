@@ -1,9 +1,8 @@
 # Desktop client (thin)
 
-Status: design, decisions taken 2026-12-28 (section 6). Nothing in this
-document is released. Phases 1 to 3 are written on `pantheon-ui` branch
-`feat/desktop-thin-client`; section 5 says what has been checked and what has
-not.
+Status: released for macOS (Apple silicon) as `Pantheon` 0.4.0 on 2026-12-28,
+through the update feed of the earlier local app. Windows and Linux installs
+stay on 0.3.8 (phase 4). Section 5 says what was checked and what was not.
 
 The desktop client is a native window onto a hosted PantheonOS account. It
 holds no Agent, no Python backend and no NATS server. The account's Agent runs
@@ -236,16 +235,24 @@ owner's approval.
    path, not the token, and the file was gone after the start. Not checked:
    cancel in a running build (unit tests only), a second account, the Agent
    running a command on the node. Add needs a controller that announces
-   `fleet-v0.5.11` or later: staging does, production announces
-   `fleet-v0.5.4`, where the client falls back to the command in Fleet.
+   `fleet-v0.5.11` or later: staging and production both do since
+   2026-12-28 (before production moved, a 0.5.4 node on staging updated itself
+   to 0.5.11 and came back online).
 3. **Release** (workflow, signing, feed; macOS arm64 first). Checks: a signed,
    notarized build installs on a clean Mac; OAuth sign-in returns to the app;
    a 0.3.8 install updates itself into 0.4.0 and shows the one-time note; the
    feed lists only platforms that passed these checks.
-   Written on the branch: the release workflow builds macOS arm64 only, sets
-   the production Hub, lists in the feed what was built, and publishes only
-   when `publish` is ticked. It has not been run. None of the checks above
-   has been made.
+   Done 2026-12-28 (pantheon-ui #42, release run 52465741068). The feed lists
+   `darwin-aarch64` only; the Windows and Linux installers on the rolling
+   release are still the 0.3.8 ones. Checked: the published app and DMG are
+   signed and notarized; the update package verifies against the update key
+   built into 0.3.8; a dry-run build of the same commit, installed on a Mac in
+   place of the 0.3.7 local app, signed in to production and added the
+   computer from the client. Not checked: an update from an installed 0.3.8
+   through the feed; a clean Mac that never had the local app.
+   Known: on that Mac the first start kept the earlier session, although the
+   clean-up is meant to clear it (same account and Hub, so no harm); to be
+   explained and fixed in a later release.
 4. **Windows and Linux**, start at sign-in to the computer, session renewal.
 
 Gap 7 (attach on the classic chat page) is fixed in phase 1 if any account
