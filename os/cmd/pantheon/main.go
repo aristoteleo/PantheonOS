@@ -171,7 +171,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `pantheon node — this machine as a PantheonOS node
 
 Usage:
-  pantheon node up   [--controller <url> --join-token <token>] [--name <name>]
+  pantheon node up   [--controller <url> --join-token <token> | --join-token-file <path>] [--name <name>]
                           [--labels a,b] [--workdir <dir>] [--no-dataplane]
                           [--share-dir <absolute-path> ...] [--no-files] [--no-capture-setup]
                           [--no-apps] [--group-platform-network modal-i6pn]
@@ -196,6 +196,7 @@ func cmdUp(args []string) {
 	key := fs.String("key", "", "PantheonOS API key (pbk_...) — selects your Fleet")
 	keyFile := fs.String("key-file", "", "private file containing the Fleet key (keeps it out of process arguments)")
 	joinToken := fs.String("join-token", "", "single-use join token (preferred over --key; from the Cluster panel)")
+	joinTokenFile := fs.String("join-token-file", "", "private file containing the join token (keeps it out of process arguments; removed once read)")
 	name := fs.String("name", node.DefaultName(), "friendly node name")
 	labelsCSV := fs.String("labels", "", "comma-separated labels (e.g. gpu,hpc)")
 	kind := fs.String("kind", envOr("FLEET_NODE_KIND", proto.KindMachine),
@@ -224,11 +225,19 @@ func cmdUp(args []string) {
 	platformNetwork := fs.String("group-platform-network", "", "opt in to model-group collectives on the platform private network (only: modal-i6pn)")
 	_ = fs.Parse(args)
 	if *keyFile != "" {
-		if *key != "" || *joinToken != "" {
-			fatal("choose only one of --key, --key-file or --join-token")
+		if *key != "" || *joinToken != "" || *joinTokenFile != "" {
+			fatal("choose only one of --key, --key-file, --join-token or --join-token-file")
 		}
 		var err error
 		*key, err = readJoinKey(*keyFile)
+		must(err)
+	}
+	if *joinTokenFile != "" {
+		if *key != "" || *joinToken != "" {
+			fatal("choose only one of --key, --key-file, --join-token or --join-token-file")
+		}
+		var err error
+		*joinToken, err = takeJoinToken(*joinTokenFile)
 		must(err)
 	}
 	// Detect before joining so a misconfigured opt-in never spends a join token.

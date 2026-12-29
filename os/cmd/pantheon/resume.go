@@ -4,13 +4,13 @@ import "strings"
 
 // resumableArgs is a node invocation that can run again unattended: the
 // one-time join credentials are dropped because the join already persisted a
-// node-bound refresh token. Used to reopen the macOS app and to restart into
+// node-bound refresh token (a join token file is gone once read). Used to reopen the macOS app and to restart into
 // a Fleet update.
 func resumableArgs(args []string) []string {
 	result := []string{"up"}
 	for i := 0; i < len(args); i++ {
 		name, _, inline := strings.Cut(strings.TrimLeft(args[i], "-"), "=")
-		if strings.HasPrefix(args[i], "-") && (name == "key" || name == "join-token") {
+		if strings.HasPrefix(args[i], "-") && (name == "key" || name == "join-token" || name == "join-token-file") {
 			if !inline {
 				i++
 			}
