@@ -1,8 +1,9 @@
 # Desktop client (thin)
 
 Status: design, decisions taken 2026-12-28 (section 6). Nothing in this
-document is released. Phase 1 has started on `pantheon-ui` branch
-`feat/desktop-thin-client` (section 5).
+document is released. Phases 1 to 3 are written on `pantheon-ui` branch
+`feat/desktop-thin-client`; section 5 says what has been checked and what has
+not.
 
 The desktop client is a native window onto a hosted PantheonOS account. It
 holds no Agent, no Python backend and no NATS server. The account's Agent runs
@@ -217,18 +218,34 @@ owner's approval.
    the five states of 4.1 each shown truthfully on a Mac with no Fleet, with
    another account's Fleet, and with this account's Fleet stopped and running;
    an account on the classic backend opens the chat page first.
-   Done on the branch: gaps 1, 5 and 6, without starting the right membership
-   (`up --fleet`). Open: that, gaps 8 and 11, and the checks not yet run
-   (section 2).
+   Written on the branch: gaps 1, 5, 6, 8 and 11. The client no longer
+   starts whatever Fleet is installed: it starts only the membership of the
+   signed-in account (`up --fleet <id>`), and only when the Hub lists this
+   computer as offline. Not checked in a running build: that start, the update
+   notice, App links opening in Atrium, an account on the classic backend.
 2. **Add this computer** (pantheon-ui, plus `--join-token-file` in the
    runtime: #231). Checks: from a Mac with no Fleet, one button to a node online in
    the account's Fleet; the token is absent from the process list; a second
    account on the same Mac gets its own membership; the Agent runs a command
    on this computer; cancel at each step leaves nothing half-installed.
+   Written on the branch; the runtime part is released as `fleet-v0.5.11`.
+   Checked once (2026-12-28, unsigned build, staging, a home folder with no
+   Fleet): the client fetched `fleet-v0.5.11`, verified checksum, signature
+   and notarization, installed it, and the node came online in the account's
+   Fleet with no folder shared; the process list carried the token file's
+   path, not the token, and the file was gone after the start. Not checked:
+   cancel in a running build (unit tests only), a second account, the Agent
+   running a command on the node. Add needs a controller that announces
+   `fleet-v0.5.11` or later: staging does, production announces
+   `fleet-v0.5.4`, where the client falls back to the command in Fleet.
 3. **Release** (workflow, signing, feed; macOS arm64 first). Checks: a signed,
    notarized build installs on a clean Mac; OAuth sign-in returns to the app;
    a 0.3.8 install updates itself into 0.4.0 and shows the one-time note; the
    feed lists only platforms that passed these checks.
+   Written on the branch: the release workflow builds macOS arm64 only, sets
+   the production Hub, lists in the feed what was built, and publishes only
+   when `publish` is ticked. It has not been run. None of the checks above
+   has been made.
 4. **Windows and Linux**, start at sign-in to the computer, session renewal.
 
 Gap 7 (attach on the classic chat page) is fixed in phase 1 if any account
