@@ -1,8 +1,8 @@
 # Desktop client (thin)
 
-Status: design for review, 2026-12-27. Nothing in this document is released.
-Phase 1 has started on `pantheon-ui` branch `feat/desktop-thin-client`
-(section 5).
+Status: design, decisions taken 2026-12-28 (section 6). Nothing in this
+document is released. Phase 1 has started on `pantheon-ui` branch
+`feat/desktop-thin-client` (section 5).
 
 The desktop client is a native window onto a hosted PantheonOS account. It
 holds no Agent, no Python backend and no NATS server. The account's Agent runs
@@ -180,23 +180,33 @@ and returns to where the user was.
 ### 4.5 Release and the old client
 
 The release workflow builds only the thin client: no backend job, the Hub URL
-and release channel set, macOS arm64 and x64, Windows x64, Linux deb. Signing
-and notarization use the present Apple team.
+and release channel set. Signing and notarization use the present Apple team.
 
-Two ways to relate the thin client to the 0.3.8 app. This is the owner's
-decision (section 6).
+**Decided (2026-12-28): the thin client replaces the 0.3.8 app.** It keeps the
+identifier (`com.aristoteleo.pantheon`), the update feed and the sign-in
+scheme, is named `Pantheon`, starts at version 0.4.0, and points at the
+production Hub only. No Hub change is needed.
 
-- **A. Side by side (recommended).** The thin client gets its own identifier,
-  its own update feed and its own sign-in scheme. Nobody on 0.3.8 is moved.
-  The old app stays as it is and gets one last notice that points to the new
-  client. Cost: one small Hub change (the desktop sign-in return accepts the
-  new scheme), and two apps exist for a while.
-- **B. Replace.** Keep the identifier and feed. Every 0.3.8 user is updated
-  into the thin client at their next update prompt. Their local chats and
-  projects stay on disk but the app no longer opens them. No Hub change.
+What replacing means, and what the release must do about it:
 
-A is recommended because B cannot be undone for a user once their app updates,
-and the old app cannot be rebuilt to put back.
+- **Every 0.3.8 user on a platform in the feed is updated into the thin
+  client** at their next update prompt. This cannot be undone for a user once
+  their app updates, and the old app cannot be rebuilt.
+- **A platform is added to the feed only when its thin client has been
+  checked.** The 0.3.8 feed lists macOS arm64 and Windows x64. The first
+  release lists macOS arm64 only, so Windows users stay on 0.3.8 until the
+  Windows client is ready (phase 4). The product name changes from
+  `pantheon-desktop` to `Pantheon`; on macOS the update replaces the contents
+  of the installed bundle in place. On Windows the installer's behaviour under
+  a changed name has to be checked before that platform enters the feed.
+- **Local chats and projects stay on disk** (`~/.pantheon`) but the app no
+  longer opens them. The first start after the update says so once, on Home:
+  what changed, where the local data is, and that the account's work is in
+  the cloud Workspace.
+- **A user who is not signed in** sees the sign-in page, as on the web.
+
+The alternative that was not chosen: a separate identifier, feed and scheme
+beside 0.3.8, which would have moved nobody.
 
 ## 5. Phases
 
@@ -211,24 +221,23 @@ owner's approval.
    (`up --fleet`). Open: that, gaps 8 and 11, and the checks not yet run
    (section 2).
 2. **Add this computer** (pantheon-ui, plus `--join-token-file` in the
-   runtime). Checks: from a Mac with no Fleet, one button to a node online in
+   runtime: #231). Checks: from a Mac with no Fleet, one button to a node online in
    the account's Fleet; the token is absent from the process list; a second
    account on the same Mac gets its own membership; the Agent runs a command
    on this computer; cancel at each step leaves nothing half-installed.
-3. **Release** (workflow, signing, feed, decision A or B). Checks: a signed,
+3. **Release** (workflow, signing, feed; macOS arm64 first). Checks: a signed,
    notarized build installs on a clean Mac; OAuth sign-in returns to the app;
-   an older test build updates itself; with A, 0.3.8 on the same Mac is
-   untouched and its sign-in still returns to it.
+   a 0.3.8 install updates itself into 0.4.0 and shows the one-time note; the
+   feed lists only platforms that passed these checks.
 4. **Windows and Linux**, start at sign-in to the computer, session renewal.
 
 Gap 7 (attach on the classic chat page) is fixed in phase 1 if any account
 still opens that page in the client; otherwise the page is not offered there.
 
-## 6. Decisions for the owner
+## 6. Decisions (owner, 2026-12-28)
 
-1. **A or B** in 4.5: side by side, or replace 0.3.8.
-2. **May the client install Fleet and join this computer** on the user's
-   click (4.2)? The present code forbids both on purpose.
-3. **Which Hub the released client points at.** One build per Hub (production
-   only is the default), or a choice at first start for the Stanford origin.
-4. **Name and version of the first release** (default: `Pantheon` 0.4.0).
+1. **Replace 0.3.8** (4.5), not side by side.
+2. **The client may install Fleet and join this computer** on the user's
+   click (4.2). It still never does either by itself.
+3. **The released client points at the production Hub only.**
+4. **First release: `Pantheon` 0.4.0.**
