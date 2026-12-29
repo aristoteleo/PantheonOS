@@ -2,7 +2,9 @@
 
 Status: released for macOS (Apple silicon) as `Pantheon` 0.4.0 on 2026-12-28,
 through the update feed of the earlier local app. Windows and Linux installs
-stay on 0.3.8 (phase 4). Section 5 says what was checked and what was not.
+stay on 0.3.8. 0.4.1 (session renewal, rejoining the Fleet after a restart,
+Windows and Linux) is written and checked in a dry-run build, not released
+(phase 4). Section 5 says what was checked and what was not.
 
 The desktop client is a native window onto a hosted PantheonOS account. It
 holds no Agent, no Python backend and no NATS server. The account's Agent runs
@@ -172,12 +174,36 @@ address; Home, the Agent page and Atrium all show an available update.
 ### 4.4 Sign-in
 
 OAuth through the system browser stays. Password sign-in stays inside the
-client. Add single-instance handling so the sign-in link reaches the running
-app on Windows and Linux. Renewing the session without a new sign-in needs a
-Hub change and is left for later; the client shows a clear "signed out" state
-and returns to where the user was.
+client. On Windows and Linux the sign-in link starts a second process; it
+hands the link to the running client and leaves (single instance).
 
-### 4.5 Release and the old client
+**Renewal.** A session token lasts 24 hours, so the client asked for a new
+sign-in every day. The Hub exchanges a session token that is still valid for
+a new one (`POST /api/auth/renew`): the account must still be allowed to sign
+in, a token narrowed by a `scope` claim is refused, and one sign-in can be
+kept alive for `auth.session_max_days` (30) at most. The client renews when
+less than 12 hours are left: at start, when a window gets the focus, and every
+30 minutes. Its windows share one session, so one of them claims the renewal
+and the others take the new token from storage. A token that has ended, or
+that the Hub refuses, leaves the client signed out as before; a Hub that does
+not know the endpoint leaves the token as it is.
+
+### 4.5 After a restart of the computer
+
+A node started by the client runs until the computer restarts. Home offers
+"Rejoin when I sign in to this computer" once this computer is in the
+account's Fleet; it is off until the user turns it on, and it is a setting of
+one membership on one computer. Turned on, the client writes a LaunchAgent of
+the user that runs, once at sign-in and without restarts, the command the
+client itself runs: `fleet up --fleet <id>`. Turned off, the client removes
+the file. The client starts nothing here. The setting reads as off when the
+file names a Fleet bundle that is no longer the installed one; turning it on
+again repairs it. A computer removed from the Fleet keeps the file until the
+setting is turned off; the command then finds no membership and leaves.
+macOS only: on Windows and Linux the node is started from the Fleet App's
+command and this setting is not shown.
+
+### 4.6 Release and the old client
 
 The release workflow builds only the thin client: no backend job, the Hub URL
 and release channel set. Signing and notarization use the present Apple team.
@@ -195,10 +221,16 @@ What replacing means, and what the release must do about it:
 - **A platform is added to the feed only when its thin client has been
   checked.** The 0.3.8 feed lists macOS arm64 and Windows x64. The first
   release lists macOS arm64 only, so Windows users stay on 0.3.8 until the
-  Windows client is ready (phase 4). The product name changes from
-  `pantheon-desktop` to `Pantheon`; on macOS the update replaces the contents
-  of the installed bundle in place. On Windows the installer's behaviour under
-  a changed name has to be checked before that platform enters the feed.
+  Windows client is ready (phase 4). On macOS the product name changes from
+  `pantheon-desktop` to `Pantheon` and the update replaces the contents of the
+  installed bundle in place. On Windows and Linux the installed name stays
+  `pantheon-desktop`: the Windows installer keys its install folder and its
+  entry in the list of programs on the name, and the Linux package is named
+  after it, so a new name would install a second app beside 0.3.8. The window
+  title is `Pantheon` everywhere. The Windows installer also stops the local
+  backend that 0.3.8 left running and removes its files. The release run
+  installs 0.3.8 and then the new build on both systems and publishes nothing
+  unless one working client is left.
 - **Local chats and projects stay on disk** (`~/.pantheon`) but the app no
   longer opens them. The first start after the update says so once, on Home:
   what changed, where the local data is, and that the account's work is in
@@ -250,17 +282,40 @@ owner's approval.
    place of the 0.3.7 local app, signed in to production and added the
    computer from the client. Not checked: an update from an installed 0.3.8
    through the feed; a clean Mac that never had the local app.
-   Known: on that Mac the first start kept the earlier session, although the
-   clean-up is meant to clear it (same account and Hub, so no harm); to be
-   explained and fixed in a later release.
+   On that Mac the client was signed in right after its first start. That was
+   a new sign-in, not a kept session: the note of the clean-up was stored, and
+   the stored token was issued 13 s after the first start. The released 0.4.0,
+   started with an empty home folder that holds a 0.3.8 project file, stores
+   the note and no session.
 4. **Windows and Linux**, start at sign-in to the computer, session renewal.
+   Written as 0.4.1 (pantheon-ui branch `feat/desktop-0.4.1`, pantheon-hub
+   #65); not released, and the Hub change is on staging only.
+   Checked, renewal: on staging the endpoint gives a 24-hour token that works
+   on other endpoints, and refuses a request without a token; a client built
+   for staging, started with a session that had 4 hours left, held a new
+   24-hour token within 20 s, and left that one alone on the next start.
+   Checked, restart: a staging node killed as a restart would came back online
+   through a LaunchAgent with the same command. Not checked: the setting
+   turned on in a running client and followed by a real restart.
+   Checked, Windows and Linux (dry run 52474440385, GitHub runners): the three
+   builds pass; 0.3.8 installed and then 0.4.1 leaves one installed app of
+   version 0.4.1 in the same place, without the 0.3.8 backend files; the
+   `pantheon://` link opens it; it starts, shows Home, and stays up; a second
+   start with a sign-in link hands over and leaves; the Windows update package
+   verifies against the update key built into 0.3.8. Not checked: sign-in and
+   work on a real Windows or Linux computer; an update of an installed 0.3.8
+   through the feed. The Windows installer carries no publisher signature, so
+   a download from the browser gets the usual Windows warning. Linux has no
+   entry in the feed (nor had 0.3.8): its users install the package by hand.
+   A platform enters the feed when the release is run with `platforms: all`
+   and `publish`; that step is the owner's decision.
 
 Gap 7 (attach on the classic chat page) is fixed in phase 1 if any account
 still opens that page in the client; otherwise the page is not offered there.
 
 ## 6. Decisions (owner, 2026-12-28)
 
-1. **Replace 0.3.8** (4.5), not side by side.
+1. **Replace 0.3.8** (4.6), not side by side.
 2. **The client may install Fleet and join this computer** on the user's
    click (4.2). It still never does either by itself.
 3. **The released client points at the production Hub only.**
