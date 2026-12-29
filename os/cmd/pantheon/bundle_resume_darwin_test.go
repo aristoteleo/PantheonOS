@@ -17,6 +17,10 @@ func TestBundleResumeKeepsNodeOptionsWithoutJoinCredentials(t *testing.T) {
 	if got := resumableArgs([]string{"--join-token", "secret", "-key=secret"}); !reflect.DeepEqual(got, []string{"up"}) {
 		t.Fatalf("credentials retained: %v", got)
 	}
+	// The token file is gone once read, so a resume must not name it again.
+	if got := resumableArgs([]string{"--join-token-file", "/private/token", "--join-token-file=/private/other", "--name", "My Mac"}); !reflect.DeepEqual(got, []string{"up", "--name", "My Mac"}) {
+		t.Fatalf("join token file retained: %v", got)
+	}
 }
 
 func TestBundleResumeRestoresWorkingDirectoryAndSavedStateSelection(t *testing.T) {

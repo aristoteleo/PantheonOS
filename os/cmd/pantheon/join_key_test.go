@@ -44,3 +44,31 @@ func TestPrivateJoinKey(t *testing.T) {
 		}
 	}
 }
+
+func TestJoinTokenFileIsReadOnceAndRemoved(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "token")
+	if err := os.WriteFile(path, []byte("payload.signature\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := takeJoinToken(path); err != nil || value != "payload.signature" {
+		t.Fatal(value, err)
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatal("token file was kept", err)
+	}
+	if _, err := takeJoinToken(path); err == nil {
+		t.Fatal("read a token file that is gone")
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.WriteFile(path, []byte("payload.signature"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := takeJoinToken(path); err == nil {
+			t.Fatal("accepted a token file others can read")
+		}
+		if _, err := os.Lstat(path); err != nil {
+			t.Fatal("removed a file it refused to read", err)
+		}
+	}
+}
