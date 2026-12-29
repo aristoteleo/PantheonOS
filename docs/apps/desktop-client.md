@@ -1,10 +1,10 @@
 # Desktop client (thin)
 
-Status: released for macOS (Apple silicon) as `Pantheon` 0.4.0 on 2026-12-28,
-through the update feed of the earlier local app. Windows and Linux installs
-stay on 0.3.8. 0.4.1 (session renewal, rejoining the Fleet after a restart,
-Windows and Linux) is written and checked in a dry-run build, not released
-(phase 4). Section 5 says what was checked and what was not.
+Status: released. `Pantheon` 0.4.0 (2026-12-28) replaced the earlier local
+app on macOS (Apple silicon) through its update feed; 0.4.1 (2026-12-29) added
+session renewal and rejoining the Fleet after a restart; 0.4.2 (2026-12-29) is
+the first release for Windows (x64) and Linux, and puts Windows into the feed.
+Section 5 says what was checked and what was not.
 
 The desktop client is a native window onto a hosted PantheonOS account. It
 holds no Agent, no Python backend and no NATS server. The account's Agent runs
@@ -288,8 +288,16 @@ owner's approval.
    started with an empty home folder that holds a 0.3.8 project file, stores
    the note and no session.
 4. **Windows and Linux**, start at sign-in to the computer, session renewal.
-   Written as 0.4.1 (pantheon-ui branch `feat/desktop-0.4.1`, pantheon-hub
-   #65); not released, and the Hub change is on staging only.
+   Done 2026-12-29: pantheon-ui #43 and #44, pantheon-hub #65 (on production,
+   deploy run 52486014145). 0.4.1 went out for macOS (release run
+   52487141867), 0.4.2 for macOS, Windows and Linux (run 52488354039); the
+   feed lists `darwin-aarch64` and `windows-x86_64`.
+   Checked after the releases: on production the endpoint renews a session of
+   the test account and refuses a request without a token; both published
+   update packages verify against the update key built into 0.3.8, and their
+   signatures are the ones in the feed; the macOS app and DMG are signed and
+   notarized; the release run's install checks passed on Windows and Linux.
+   What was checked before the releases:
    Checked, renewal: on staging the endpoint gives a 24-hour token that works
    on other endpoints, and refuses a request without a token; a client built
    for staging, started with a session that had 4 hours left, held a new
@@ -308,7 +316,7 @@ owner's approval.
    a download from the browser gets the usual Windows warning. Linux has no
    entry in the feed (nor had 0.3.8): its users install the package by hand.
    A platform enters the feed when the release is run with `platforms: all`
-   and `publish`; that step is the owner's decision.
+   and `publish`; the owner decided that for Windows on 2026-12-29.
 
 Gap 7 (attach on the classic chat page) is fixed in phase 1 if any account
 still opens that page in the client; otherwise the page is not offered there.
