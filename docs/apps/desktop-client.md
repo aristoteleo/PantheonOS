@@ -3,8 +3,9 @@
 Status: released. `Pantheon` 0.4.0 (2026-12-28) replaced the earlier local
 app on macOS (Apple silicon) through its update feed; 0.4.1 (2026-12-29) added
 session renewal and rejoining the Fleet after a restart; 0.4.2 (2026-12-29) is
-the first release for Windows (x64) and Linux, and puts Windows into the feed.
-Section 5 says what was checked and what was not.
+the first release for Windows (x64) and Linux, and puts Windows into the feed;
+0.4.3 (2026-12-30) starts in Atrium and opens an App in a native window of
+its own (4.3). Section 5 says what was checked and what was not.
 
 The desktop client is a native window onto a hosted PantheonOS account. It
 holds no Agent, no Python backend and no NATS server. The account's Agent runs
@@ -347,6 +348,22 @@ owner's approval.
    entry in the feed (nor had 0.3.8): its users install the package by hand.
    A platform enters the feed when the release is run with `platforms: all`
    and `publish`; the owner decided that for Windows on 2026-12-29.
+
+   0.4.3 (release run 52642090195, all three platforms) went out on
+   2026-12-30. Checked, in a client built for staging and started in a home
+   folder of its own: signed out and signed in, the only window after the
+   start is Atrium; Open in New Window from the App menu opens the Terminal,
+   the Fleet App (with the account's nodes) and the Agent page (with its
+   chats), each in a native window within a second; closing such a window
+   leaves Atrium and the client running. Checked, Windows and Linux (GitHub
+   runners): 0.3.8 then 0.4.3 leaves one installed client that starts, and
+   its first window is Atrium's sign-in page. Checked, the published macOS
+   package: version 0.4.3, signature valid, notarized. Not checked: the note
+   after the local app in a built client (only in a browser with the client
+   simulated, and in unit tests); the same item in the Dock, in Apps and in
+   the Store; a reload inside an App window; an App window on Windows or
+   Linux; Open Fleet and the Add a computer dialog in a built client (both in
+   a browser, the former with the client simulated).
 
 Gap 7 (attach on the classic chat page) is fixed in phase 1 if any account
 still opens that page in the client; otherwise the page is not offered there.
