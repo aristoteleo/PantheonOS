@@ -3,8 +3,9 @@
 Status: released. `Pantheon` 0.4.0 (2026-12-28) replaced the earlier local
 app on macOS (Apple silicon) through its update feed; 0.4.1 (2026-12-29) added
 session renewal and rejoining the Fleet after a restart; 0.4.2 (2026-12-29) is
-the first release for Windows (x64) and Linux, and puts Windows into the feed.
-Section 5 says what was checked and what was not.
+the first release for Windows (x64) and Linux, and puts Windows into the feed;
+0.4.3 (2026-12-30) starts in Atrium and opens an App in a native window of
+its own (4.3). Section 5 says what was checked and what was not.
 
 The desktop client is a native window onto a hosted PantheonOS account. It
 holds no Agent, no Python backend and no NATS server. The account's Agent runs
@@ -165,11 +166,41 @@ Capabilities stay the node defaults (`proc`, `net`, `display` where present,
 through the computer picker, and Files through shared folders. Running the
 Workspace Apps on the user's own computer is not part of this design.
 
-### 4.3 Views
+### 4.3 Views and windows
 
 Keep the three views. Fixes: the Agent page carries the view switcher and
 records the right view; the first-visit check asks the Hub by its full
 address; Home, the Agent page and Atrium all show an available update.
+
+**The client starts in Atrium** (0.4.3). Until then it opened on Home, a
+chooser between Desktop and Atrium, at every start. Home is now drawn when
+someone asks for it (the Pantheon menu's Welcome screen, the Window menu,
+closing a view), and once at the first start after the local app, for its
+note (4.6); that note read, the client goes to Atrium. The start decides in
+Home's own page, before any view opens, because the first start after the
+local app must first clear what that app left in the webview's storage. If
+Atrium does not open, Home shows the chooser and says so.
+
+**An App in a window of its own** (0.4.3). On the web, Open in New Tab opens
+an App's page (`/app/<id>`, `docs/apps/standalone-apps.md`) in a browser tab.
+The client has no tabs, and the item did nothing there. In the client it is
+Open in New Window: the same App page in a native window beside the views.
+The window is the system's, so it can go to another screen or be made full
+screen by itself, which Atrium's own full screen (a window filling the Atrium
+view) cannot do.
+
+- The native command opens an App page (`/app/<id>` with its arguments) or
+  the Agent page (`/`, `/c/<chat id>`) and nothing else: no other path, host
+  or scheme.
+- These windows are not views. Switching views leaves them alone; closing one
+  closes only it; closing Home still ends the client.
+- The window's address is the App page's own. The client's bundle has no file
+  at `/app/<id>` and answers with the root document, whose entry starts the
+  App page for those paths, so a reload and the page's own handling of its
+  address work as on the web.
+- Links that the web opens in a new tab without being asked (an App link in a
+  chat, Open Fleet in the computers menu) still open in Atrium, as a window of
+  its desktop. Only the explicit item opens a native window.
 
 ### 4.4 Sign-in
 
@@ -318,6 +349,22 @@ owner's approval.
    A platform enters the feed when the release is run with `platforms: all`
    and `publish`; the owner decided that for Windows on 2026-12-29.
 
+   0.4.3 (release run 52642090195, all three platforms) went out on
+   2026-12-30. Checked, in a client built for staging and started in a home
+   folder of its own: signed out and signed in, the only window after the
+   start is Atrium; Open in New Window from the App menu opens the Terminal,
+   the Fleet App (with the account's nodes) and the Agent page (with its
+   chats), each in a native window within a second; closing such a window
+   leaves Atrium and the client running. Checked, Windows and Linux (GitHub
+   runners): 0.3.8 then 0.4.3 leaves one installed client that starts, and
+   its first window is Atrium's sign-in page. Checked, the published macOS
+   package: version 0.4.3, signature valid, notarized. Not checked: the note
+   after the local app in a built client (only in a browser with the client
+   simulated, and in unit tests); the same item in the Dock, in Apps and in
+   the Store; a reload inside an App window; an App window on Windows or
+   Linux; Open Fleet and the Add a computer dialog in a built client (both in
+   a browser, the former with the client simulated).
+
 Gap 7 (attach on the classic chat page) is fixed in phase 1 if any account
 still opens that page in the client; otherwise the page is not offered there.
 
@@ -328,3 +375,11 @@ still opens that page in the client; otherwise the page is not offered there.
    click (4.2). It still never does either by itself.
 3. **The released client points at the production Hub only.**
 4. **First release: `Pantheon` 0.4.0.**
+
+Later (owner, 2026-12-29):
+
+5. **Windows enters the update feed** with 0.4.2.
+6. **The client starts in Atrium**; no chooser at the start (4.3).
+7. **Open in New Tab becomes a native window** in the client (4.3). Atrium's
+   own full screen was not immersive enough, and a system window was asked
+   for knowing it is the larger change.
