@@ -5,7 +5,9 @@ app on macOS (Apple silicon) through its update feed; 0.4.1 (2026-12-29) added
 session renewal and rejoining the Fleet after a restart; 0.4.2 (2026-12-29) is
 the first release for Windows (x64) and Linux, and puts Windows into the feed;
 0.4.3 (2026-12-30) starts in Atrium and opens an App in a native window of
-its own (4.3). Section 5 says what was checked and what was not.
+its own (4.3); 0.4.4 (2026-12-31) starts a computer that was added once by
+itself, ends with its last window, and says "Computers" where it said
+"Fleet" (4.7). Section 5 says what was checked and what was not.
 
 The desktop client is a native window onto a hosted PantheonOS account. It
 holds no Agent, no Python backend and no NATS server. The account's Agent runs
@@ -109,14 +111,15 @@ Found by reading the code, not yet confirmed by running:
 
 ### 4.1 This computer as a node
 
-The client reports one of five states, from facts rather than from whether a
+The client reports one of six states, from facts rather than from whether a
 process started:
 
 | State | How it is decided |
 |---|---|
 | Not installed | No Pantheon Fleet bundle (macOS) or `pantheon` binary (others). |
-| Not added | Fleet is installed, but has no membership for this account's fleet. |
-| Offline | A membership exists, but the Hub does not list its node as online. |
+| Not added | Fleet is installed, but this computer holds no membership of this account's fleet (or one that no longer starts). |
+| Starting | A membership of this account's fleet is saved here, its node is not online, and the client has started it. |
+| Offline | The Hub lists the node of this membership, but not as online. |
 | Online | The Hub lists the node of this membership as online. |
 | Not supported | The system has no companion yet. |
 
@@ -128,13 +131,26 @@ is not a secret. The client never reads `fleet-state.json`, `node.key` or
 account; its status is the state. Two more states cover what cannot be known:
 "signed out" and "could not check" (the Hub did not answer).
 
-A node the client has just started is read again for up to 20 s before
-"offline" is the answer.
+**The Hub's list holds running nodes only.** A node writes its record while it
+runs; when it stops, the record is deleted or lapses, and the node is gone
+from the list within seconds, not listed as offline. So "not in the list"
+cannot mean "never added". Until 0.4.4 the client read it that way, and asked
+to add the computer again at every start after its node had stopped. The
+membership saved on this computer tells the two apart: `fleets/<fleet id>/`
+with a node id and saved state, or the state directory when its `runtime.json`
+(node id, fleet id and server address, written by the node, no secret) names
+that fleet. The client looks for the state file and never opens it.
 
-Starting follows the state: with a membership for this account the client runs
-`up --fleet <fleet id>`, so a computer shared by two accounts starts the right
-one. "Offline" after a start offers Retry and names the reason when the node
-reports one (for example, a membership that has lapsed and needs adding again).
+Starting follows the state: with a membership of this account's fleet that is
+not online, the client runs `up --fleet <fleet id>` at its start, without
+asking, so a computer added once comes back by itself, and a computer shared
+by two accounts starts the right one. The Hub is then read for up to 32 s.
+Nothing is shown meanwhile in Atrium. A node that does not come back is
+reported as the Hub has it: "offline" with Retry, or "not added" with **Add
+this computer** when it is not listed at all, which is also what a computer
+the account removed from its Fleet comes to. This is not a new permission:
+joining and installing still happen only on the user's click (4.2); a start
+resumes what that click set up.
 
 ### 4.2 Add this computer, from the client
 
@@ -174,8 +190,8 @@ address; Home, the Agent page and Atrium all show an available update.
 
 **The client starts in Atrium** (0.4.3). Until then it opened on Home, a
 chooser between Desktop and Atrium, at every start. Home is now drawn when
-someone asks for it (the Pantheon menu's Welcome screen, the Window menu,
-closing a view), and once at the first start after the local app, for its
+someone asks for it (the Pantheon menu's Welcome screen, the Window menu),
+and once at the first start after the local app, for its
 note (4.6); that note read, the client goes to Atrium. The start decides in
 Home's own page, before any view opens, because the first start after the
 local app must first clear what that app left in the webview's storage. If
@@ -193,7 +209,13 @@ view) cannot do.
   the Agent page (`/`, `/c/<chat id>`) and nothing else: no other path, host
   or scheme.
 - These windows are not views. Switching views leaves them alone; closing one
-  closes only it; closing Home still ends the client.
+  closes only it.
+- **The client ends with its last window** (0.4.4). Closing a view used to
+  bring back Home, which then had to be closed too; with the start in Atrium
+  that was a second window nobody asked for. A view closed while an App
+  window is open is kept, out of sight, and the client goes on; the Dock icon
+  (macOS) or a second start (Windows, Linux) brings Atrium back. The Fleet
+  node is not part of the client and keeps running.
 - The window's address is the App page's own. The client's bundle has no file
   at `/app/<id>` and answers with the root document, whose entry starts the
   App page for those paths, so a reload and the page's own handling of its
@@ -270,6 +292,24 @@ What replacing means, and what the release must do about it:
 
 The alternative that was not chosen: a separate identifier, feed and scheme
 beside 0.3.8, which would have moved nobody.
+
+### 4.7 Words: Computers, and Pantheon Fleet
+
+What a user sees is called **Computers**: the App, its window, the menu
+entry ("Open Computers"), and every sentence about adding, removing or
+choosing one ("your computers", "this computer"). "Fleet" alone told a new
+user nothing.
+
+**Pantheon Fleet stays the name of the installed program** and of the
+technology under it (owner, 2026-12-30). The installer, the app bundle, its
+version line and the command (`pantheon fleet`) keep that name, and the UI
+names the program only where the user has to recognise it on their disk.
+Code, routes, identifiers and these documents keep "Fleet" as well: only
+user-facing copy changed.
+
+The Agent page carries its own copy of the web UI, built into the Agent App
+release (`docs/agent/agent-release-delivery.md`). A wording change reaches
+that page with the next Agent App release, not with a frontend deploy.
 
 ## 5. Phases
 
@@ -365,6 +405,21 @@ owner's approval.
    Linux; Open Fleet and the Add a computer dialog in a built client (both in
    a browser, the former with the client simulated).
 
+   0.4.4 (release run 52881790939, all three platforms) went out on
+   2026-12-31. A first run of the release stopped before publishing: on the
+   new `ubuntu-latest` image the AWS CLI picks a region by itself, and the
+   staging bucket refuses any region but `auto`; the workflow now sets it.
+   Checked, on the hosted web desktop the client shows (staging, then
+   production signed out): the App, its window title and its menu entry say
+   "Computers"; the only lines that still say "Fleet" name the installed
+   program and its version; a computer's coding agents are one row of logos.
+   Checked, Windows and Linux (GitHub runners): the install over 0.3.8, as
+   for 0.4.3. Checked, the published macOS package: version 0.4.4, signature
+   valid, notarized, and it carries the new wording. The owner had a trial
+   build of the same code installed before the release. Not checked here: the
+   new wording in a running client built from the release; a click on an
+   agent's logo.
+
 Gap 7 (attach on the classic chat page) is fixed in phase 1 if any account
 still opens that page in the client; otherwise the page is not offered there.
 
@@ -383,3 +438,10 @@ Later (owner, 2026-12-29):
 7. **Open in New Tab becomes a native window** in the client (4.3). Atrium's
    own full screen was not immersive enough, and a system window was asked
    for knowing it is the larger change.
+
+Later (owner, 2026-12-30):
+
+8. **A computer added once starts again by itself**; the dialog is for the
+   first time only (4.1).
+9. **Closing the last window ends the client** (4.3).
+10. **The UI says Computers; the program stays Pantheon Fleet** (4.7).
