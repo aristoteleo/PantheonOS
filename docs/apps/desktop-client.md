@@ -5,7 +5,9 @@ app on macOS (Apple silicon) through its update feed; 0.4.1 (2026-12-29) added
 session renewal and rejoining the Fleet after a restart; 0.4.2 (2026-12-29) is
 the first release for Windows (x64) and Linux, and puts Windows into the feed;
 0.4.3 (2026-12-30) starts in Atrium and opens an App in a native window of
-its own (4.3). Section 5 says what was checked and what was not.
+its own (4.3); 0.4.4 (2026-12-31) starts a computer that was added once by
+itself, ends with its last window, and says "Computers" where it said
+"Fleet" (4.7). Section 5 says what was checked and what was not.
 
 The desktop client is a native window onto a hosted PantheonOS account. It
 holds no Agent, no Python backend and no NATS server. The account's Agent runs
@@ -291,6 +293,24 @@ What replacing means, and what the release must do about it:
 The alternative that was not chosen: a separate identifier, feed and scheme
 beside 0.3.8, which would have moved nobody.
 
+### 4.7 Words: Computers, and Pantheon Fleet
+
+What a user sees is called **Computers**: the App, its window, the menu
+entry ("Open Computers"), and every sentence about adding, removing or
+choosing one ("your computers", "this computer"). "Fleet" alone told a new
+user nothing.
+
+**Pantheon Fleet stays the name of the installed program** and of the
+technology under it (owner, 2026-12-30). The installer, the app bundle, its
+version line and the command (`pantheon fleet`) keep that name, and the UI
+names the program only where the user has to recognise it on their disk.
+Code, routes, identifiers and these documents keep "Fleet" as well: only
+user-facing copy changed.
+
+The Agent page carries its own copy of the web UI, built into the Agent App
+release (`docs/agent/agent-release-delivery.md`). A wording change reaches
+that page with the next Agent App release, not with a frontend deploy.
+
 ## 5. Phases
 
 Each phase ends with checks on staging; production follows only with the
@@ -385,6 +405,21 @@ owner's approval.
    Linux; Open Fleet and the Add a computer dialog in a built client (both in
    a browser, the former with the client simulated).
 
+   0.4.4 (release run 52881790939, all three platforms) went out on
+   2026-12-31. A first run of the release stopped before publishing: on the
+   new `ubuntu-latest` image the AWS CLI picks a region by itself, and the
+   staging bucket refuses any region but `auto`; the workflow now sets it.
+   Checked, on the hosted web desktop the client shows (staging, then
+   production signed out): the App, its window title and its menu entry say
+   "Computers"; the only lines that still say "Fleet" name the installed
+   program and its version; a computer's coding agents are one row of logos.
+   Checked, Windows and Linux (GitHub runners): the install over 0.3.8, as
+   for 0.4.3. Checked, the published macOS package: version 0.4.4, signature
+   valid, notarized, and it carries the new wording. The owner had a trial
+   build of the same code installed before the release. Not checked here: the
+   new wording in a running client built from the release; a click on an
+   agent's logo.
+
 Gap 7 (attach on the classic chat page) is fixed in phase 1 if any account
 still opens that page in the client; otherwise the page is not offered there.
 
@@ -403,3 +438,10 @@ Later (owner, 2026-12-29):
 7. **Open in New Tab becomes a native window** in the client (4.3). Atrium's
    own full screen was not immersive enough, and a system window was asked
    for knowing it is the larger change.
+
+Later (owner, 2026-12-30):
+
+8. **A computer added once starts again by itself**; the dialog is for the
+   first time only (4.1).
+9. **Closing the last window ends the client** (4.3).
+10. **The UI says Computers; the program stays Pantheon Fleet** (4.7).
