@@ -184,6 +184,9 @@ Specialized AI Platforms
    * - OpenRouter
      - ``openrouter/``
      - Access to 100+ models via single API
+   * - TrustedRouter
+     - ``trustedrouter/``
+     - Many vendors via one attested gateway, such as ``trustedrouter/z-ai/glm-5.3``
 
 Local & Open Source
 ~~~~~~~~~~~~~~~~~~~
@@ -382,6 +385,7 @@ Set API keys via environment variables (recommended):
    export TOGETHER_API_KEY="..."
    export FIREWORKS_API_KEY="..."
    export OPENROUTER_API_KEY="..."
+   export TRUSTEDROUTER_API_KEY="..."
 
    # Chinese providers
    export ZAI_API_KEY="..."

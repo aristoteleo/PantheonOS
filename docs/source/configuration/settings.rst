@@ -276,6 +276,8 @@ API Keys (auto-detected by Pantheon):
      - Fireworks AI
    * - ``OPENROUTER_API_KEY``
      - OpenRouter
+   * - ``TRUSTEDROUTER_API_KEY``
+     - TrustedRouter
    * - ``ZAI_API_KEY``
      - Z.ai (Zhipu)
 

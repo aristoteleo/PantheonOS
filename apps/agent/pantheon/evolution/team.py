@@ -822,7 +822,7 @@ class EvolutionTeam:
         present in the host env. OPENAI_API_BASE lets us route an OpenAI-compatible provider at
         OpenRouter (e.g. Anthropic models via ``openai/anthropic/claude-*``, which sidesteps the
         image's native-Anthropic adapter mis-routing OpenRouter ids to the website)."""
-        keys = ("OPENROUTER_API_KEY", "OPENAI_API_KEY", "OPENAI_API_BASE", "OPENAI_BASE_URL",
+        keys = ("OPENROUTER_API_KEY", "TRUSTEDROUTER_API_KEY", "OPENAI_API_KEY", "OPENAI_API_BASE", "OPENAI_BASE_URL",
                 "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "TOGETHER_API_KEY",
                 "DEEPSEEK_API_KEY")
         return {k: os.environ[k] for k in keys if os.environ.get(k)}

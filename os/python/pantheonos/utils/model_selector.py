@@ -149,7 +149,7 @@ def prefix_saved_models(provider: str, model_names: list[str]) -> list[str]:
 # Built-in defaults based on May 2026 flagship models
 # Users can override in settings.json
 
-DEFAULT_PROVIDER_PRIORITY = ["anthropic", "openai", "gemini", "gemini-cli", "zai", "deepseek", "minimax", "moonshot", "qwen", "groq", "mistral", "together_ai", "openrouter", "codex", "ollama"]
+DEFAULT_PROVIDER_PRIORITY = ["anthropic", "openai", "gemini", "gemini-cli", "zai", "deepseek", "minimax", "moonshot", "qwen", "groq", "mistral", "together_ai", "openrouter", "trustedrouter", "codex", "ollama"]
 
 # Providers the platform LiteLLM proxy serves. When platform budget (force-proxy)
 # is on, model resolution is restricted to these so quality-tier chains (high/
@@ -282,6 +282,13 @@ DEFAULT_PROVIDER_MODELS = {
         "normal": ["openrouter/google/gemini-3.5-flash", "openrouter/mistralai/mistral-medium-3-5", "openrouter/google/gemini-2.5-flash"],
         "low": ["openrouter/openai/gpt-oss-120b", "openrouter/meta-llama/llama-3.3-70b-instruct"],
     },
+    # TrustedRouter: Multi-provider gateway that runs in attested hardware
+    # https://trustedrouter.com/models
+    "trustedrouter": {
+        "high": ["trustedrouter/anthropic/claude-opus-5.5", "trustedrouter/moonshotai/kimi-k3.1-pro", "trustedrouter/anthropic/claude-sonnet-5.5"],
+        "normal": ["trustedrouter/z-ai/glm-5.3", "trustedrouter/deepseek/deepseek-v4-pro", "trustedrouter/trustedrouter/confidential"],
+        "low": ["trustedrouter/deepseek/deepseek-v4.1-flash", "trustedrouter/anthropic/claude-haiku-5.5", "trustedrouter/openai/gpt-oss-120b"],
+    },
 }
 
 # Platform-OpenRouter quality tiers. In PLATFORM_MODEL_MODE=openrouter, tags (high/normal/low)
@@ -335,6 +342,7 @@ PROVIDER_API_KEYS = {
     "huggingface": "HUGGINGFACE_API_KEY",
     "together_ai": "TOGETHER_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
+    "trustedrouter": "TRUSTEDROUTER_API_KEY",
     "groq": "GROQ_API_KEY",
     "mistral": "MISTRAL_API_KEY",
     "deepseek": "DEEPSEEK_API_KEY",
