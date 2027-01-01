@@ -27,6 +27,24 @@ CONTEXT_FIELDS = ('context_length', 'max_model_len', 'context_window', 'max_cont
                   'max_input_tokens', 'input_token_limit', 'max_seq_len')
 
 
+# Words of a service's answer once the budget of its account or key is spent.
+BUDGET_MARKS = ('budget has been exceeded', 'exceeded budget', 'budget_exceeded', 'budget exceeded',
+                'exceededbudget', 'max budget', 'insufficient_quota', 'insufficient credits')
+BUDGET_SPENT = 'The budget of this model service is used up'
+
+
+def refusal(status, body=b''):
+    """What a consumer is told when the service refuses a call.
+
+    The service's own answer is not passed on (it may name accounts or keys):
+    only that it refused, and that the budget is spent when it says so, which
+    the person can act on."""
+    text = bytes(body[:4096]).decode('utf-8', 'replace').lower()
+    if any(mark in text for mark in BUDGET_MARKS):
+        return {'error': BUDGET_SPENT, 'code': 'budget_spent'}
+    return {'error': f'Model endpoint rejected the request (HTTP {status})'}
+
+
 def reported_capabilities(row):
     """Context and capabilities a service states about a model (never guessed)."""
     out = {}
@@ -872,11 +890,15 @@ def handler(connector):
                     upstream = connector.inference_request(self.path.removeprefix('/v1'), body, call)
                 except HTTPError as error:
                     reason = 'upstream_http_' + str(error.code)
-                    return self.reply(error.code, {'error': f'Model endpoint rejected the request (HTTP {error.code})'})
+                    return self.reply(error.code, refusal(error.code))
                 with upstream:
                     if upstream.status != 200:
                         reason = 'upstream_http_' + str(upstream.status)
-                        return self.reply(upstream.status, {'error': f'Model endpoint rejected the request (HTTP {upstream.status})'})
+                        try:
+                            said = upstream.read(4096)
+                        except (HTTPException, OSError):
+                            said = b''
+                        return self.reply(upstream.status, refusal(upstream.status, said))
                     with connector.lock:
                         call['upstream'] = upstream
                     if call['cancelled']:

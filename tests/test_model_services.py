@@ -784,3 +784,50 @@ def test_adding_models_to_chat_and_syncing_them(monkeypatch):
     assert {m['id']: m for m in row['models']}['qwen3-coder:30b']['context'] == 262144
     asyncio.run(manager.set_in_chat('mac-ollama', 'gemma4:latest', False))
     assert [m['id'] for m in row['models']] == ['nomic-embed', 'qwen3-coder:30b']
+
+
+def test_connector_says_when_the_service_budget_is_spent(tmp_path):
+    """A refusal is not passed on, except that the budget is spent: the person can act on that."""
+    answers = [(422, b'{"error":{"message":"Budget has been exceeded! Current cost: 0.0595, Max budget: 0.01","type":"budget_exceeded"}}'),
+               (400, b'{"error":{"message":"account acct_123 key sk-secret is not allowed"}}')]
+    class Engine(BaseHTTPRequestHandler):
+        def log_message(self, *args): pass
+        def do_POST(self):
+            self.rfile.read(int(self.headers['Content-Length']))
+            status, body = answers.pop(0)
+            self.send_response(status); self.send_header('Content-Length', str(len(body))); self.end_headers()
+            self.wfile.write(body)
+    connector = connector_module.Connector(tmp_path)
+    with serve(Engine) as upstream, serve(connector_module.handler(connector)) as url:
+        connector.configure({'engine': 'ollama', 'endpoint': upstream})
+        with httpx.Client(timeout=5) as client:
+            def call(request):
+                return client.post(url + '/v1/chat/completions', json={'model': 'example:8b', 'messages': []},
+                                   headers={'X-Model-Request': request, 'X-Model-Config': connector.revision})
+            spent = call('spent')
+            assert spent.status_code == 422
+            assert spent.json() == {'error': 'The budget of this model service is used up', 'code': 'budget_spent'}
+            other = call('other')
+            assert other.status_code == 400
+            assert other.json() == {'error': 'Model endpoint rejected the request (HTTP 400)'}
+            assert 'sk-secret' not in other.text and '0.0595' not in spent.text
+
+
+@pytest.mark.asyncio
+async def test_spent_budget_is_said_plainly_and_other_refusals_keep_their_status():
+    row = deployment(); answers = [
+        httpx.Response(422, json={'error': 'The budget of this model service is used up', 'code': 'budget_spent'}),
+        httpx.Response(422, json={'error': 'Model endpoint rejected the request (HTTP 422)'})]
+    def transport(request):
+        if request.url.path == '/api/model-services': return httpx.Response(200, json={'deployments': [row]})
+        if request.url.path == '/api/fleet/apps/workload-connect':
+            return httpx.Response(200, json={'origin': 'https://instance.apps.test', 'access_token': 'opaque'})
+        if request.url.path == '/cancel': return httpx.Response(200, json={'cancelled': True})
+        return answers.pop(0)
+    client = ModelServices('https://hub.test', 'token', httpx.MockTransport(transport))
+    with pytest.raises(RuntimeError) as spent:
+        await client.complete(model_ref('mac', 'example:8b'), [])
+    assert str(spent.value) == ('The budget of Mac Ollama is used up, so the model was not called. '
+                                'It answers again once the budget is renewed or raised.')
+    with pytest.raises(RuntimeError, match=r'Model service on Mac returned HTTP 422: Model endpoint rejected the request \(HTTP 422\)\. No fallback was sent\.'):
+        await client.complete(model_ref('mac', 'example:8b'), [])
