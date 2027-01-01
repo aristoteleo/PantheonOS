@@ -9,7 +9,7 @@ import os
 import time
 from typing import Any, Callable
 
-from openai import NOT_GIVEN, AsyncOpenAI
+from openai import NOT_GIVEN, AsyncOpenAI, Timeout
 
 from ..log import logger
 from ..misc import run_func
@@ -24,6 +24,20 @@ from .image_blocks import has_image_content, split_text_and_images
 
 
 from pantheonos.models.messages import _sanitize_tool_messages_for_chat_completions
+
+
+def make_scoped_openai_client(*, api_key: str | None, **kwargs) -> AsyncOpenAI:
+    """Use only the App's credentials for both Chat and Responses."""
+    if not api_key:
+        raise ValueError("An isolated OpenAI client requires an explicit API key")
+    client = AsyncOpenAI(
+        api_key=api_key, organization='', project='',
+        default_headers={'Authorization': f'Bearer {api_key}'}, **kwargs,
+    )
+    # The SDK also merges OPENAI_CUSTOM_HEADERS during construction.
+    # Let the SDK generate request headers from the explicit key alone.
+    client._custom_headers = {}
+    return client
 
 
 def _wrap_openai_error(e: Exception) -> Exception:
@@ -87,18 +101,17 @@ class OpenAIAdapter(BaseAdapter):
         *, isolated_credentials: bool = False,
     ) -> AsyncOpenAI:
         """Create an AsyncOpenAI client with optional overrides."""
-        import httpx
         # Bound the request so a stalled endpoint fails fast (~120s) and lets
         # pantheon's own num_retries loop retry, instead of hanging on the SDK
         # default (~600s). max_retries=0: don't also retry inside the SDK.
         kwargs = {
-            "timeout": httpx.Timeout(120.0, connect=10.0),
+            "timeout": Timeout(120.0, connect=10.0),
             "max_retries": 0,
         }
-        if isolated_credentials:
-            kwargs.update(organization='', project='')
         if base_url:
             kwargs["base_url"] = base_url
+        if isolated_credentials:
+            return make_scoped_openai_client(api_key=api_key, **kwargs)
         if api_key:
             kwargs["api_key"] = api_key
         return AsyncOpenAI(**kwargs)

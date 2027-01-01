@@ -311,24 +311,38 @@ class AnthropicAdapter(BaseAdapter):
         api_key: str | None = None,
         *, isolated_credentials: bool = False,
     ):
-        from anthropic import AsyncAnthropic, omit
-        import httpx
+        from anthropic import AsyncAnthropic, Timeout
 
         # Bound the request so a stalled endpoint fails fast (~120s) and lets
         # pantheon's own num_retries loop retry, instead of hanging on the SDK
         # default (~600s). max_retries=0: don't also retry inside the SDK.
         kwargs = {
-            "timeout": httpx.Timeout(120.0, connect=10.0),
+            "timeout": Timeout(120.0, connect=10.0),
             "max_retries": 0,
         }
         if isolated_credentials:
-            kwargs['auth_token'] = ''
-            kwargs['default_headers'] = {'Authorization': omit}
+            if not api_key:
+                raise ValueError("An isolated Anthropic client requires an explicit API key")
+            try:
+                from anthropic import omit
+            except ImportError:  # anthropic 0.40 predates the public singleton
+                from anthropic._types import Omit
+                omit = Omit()
+            # Newer SDKs send the key as a bearer token and reject a second
+            # auth_token argument. Keep scoped requests on X-Api-Key only.
+            kwargs['default_headers'] = {'X-Api-Key': api_key, 'Authorization': omit}
         if base_url:
             kwargs["base_url"] = base_url
         if api_key:
             kwargs["api_key"] = api_key
-        return AsyncAnthropic(**kwargs)
+        client = AsyncAnthropic(**kwargs)
+        if isolated_credentials:
+            # Older SDKs read ANTHROPIC_AUTH_TOKEN even with an explicit key.
+            client.auth_token = None
+            # Newer SDKs merge ANTHROPIC_CUSTOM_HEADERS case-sensitively.
+            # Keep only this scope's headers without changing the process environment.
+            client._custom_headers = kwargs['default_headers']
+        return client
 
     async def acompletion(
         self,

@@ -24,7 +24,8 @@ def endpoint():
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-            requests.append((self.path, dict(self.headers), body))
+            # Keep HTTPMessage's case-insensitive lookup across SDK transports.
+            requests.append((self.path, self.headers, body))
             if self.path.startswith('/unsupported/') and self.path.endswith('/responses'):
                 self.send_response(404)
                 self.send_header('Content-Type', 'application/json')
@@ -102,8 +103,23 @@ def scopes(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('provider', ['openai', 'anthropic'])
+async def test_adapter_client_timeout_and_retry_limits(provider):
+    from pantheonos.utils.adapters import get_adapter
+
+    async with get_adapter(provider)._make_client(api_key='fixture') as client:
+        assert client.timeout.connect == 10
+        assert client.timeout.read == client.timeout.write == client.timeout.pool == 120
+        assert client.max_retries == 0
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('responses', [False, True])
-async def test_budget_and_byok_concurrent_wire_routing(endpoint, scopes, responses):
+async def test_budget_and_byok_concurrent_wire_routing(endpoint, scopes, responses, monkeypatch):
+    monkeypatch.setenv(
+        'OPENAI_CUSTOM_HEADERS',
+        'Authorization: Bearer ambient\nOpenAI-Project: ambient\nX-Proxy-Token: ambient',
+    )
     budget = scopes({'LLM_FORCE_PROXY': 'true', 'PANTHEON_PLATFORM_PROXY_BASE': endpoint.url + '/budget/v1',
                      'PANTHEON_PLATFORM_PROXY_KEY': 'budget-fixture', 'OPENAI_API_KEY': 'unused-byok',
                      'OPENAI_API_BASE': endpoint.url + '/wrong/v1'})
@@ -118,7 +134,8 @@ async def test_budget_and_byok_concurrent_wire_routing(endpoint, scopes, respons
     for path, headers, body in endpoint.requests:
         owner = path.split('/')[1]
         assert owner in ('budget', 'byok')
-        assert headers['Authorization'] == f'Bearer {owner}-fixture'
+        assert headers.get_all('Authorization') == [f'Bearer {owner}-fixture']
+        assert 'X-Proxy-Token' not in headers
         assert headers.get('OpenAI-Organization', '') == ''
         assert headers.get('OpenAI-Project', '') == ''
         assert body['model'] == 'gpt-4o-mini'
@@ -269,14 +286,38 @@ async def test_scoped_sdk_client_closes_on_completion_failure_and_cancel(scopes,
 
 
 @pytest.mark.asyncio
-async def test_anthropic_wire_does_not_inherit_bearer_token(scopes, endpoint):
+async def test_isolated_anthropic_client_does_not_keep_ambient_token(monkeypatch):
+    from pantheonos.utils.adapters import get_adapter
+
+    monkeypatch.setenv('ANTHROPIC_AUTH_TOKEN', 'ambient-token')
+    adapter = get_adapter('anthropic')
+    async with adapter._make_client(api_key='fixture', isolated_credentials=True) as client:
+        assert not client.auth_token
+
+
+def test_isolated_anthropic_client_requires_explicit_key(monkeypatch):
+    from pantheonos.utils.adapters import get_adapter
+
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'ambient-key')
+    with pytest.raises(ValueError, match='explicit API key'):
+        get_adapter('anthropic')._make_client(isolated_credentials=True)
+
+
+@pytest.mark.asyncio
+async def test_anthropic_wire_does_not_inherit_bearer_token(scopes, endpoint, monkeypatch):
+    monkeypatch.setenv(
+        'ANTHROPIC_CUSTOM_HEADERS',
+        'Authorization: Bearer ambient\nauthorization: Bearer other\n'
+        'X-Api-Key: ambient\nx-api-key: other\nX-Proxy-Token: ambient',
+    )
     scope = scopes({'ANTHROPIC_API_KEY': 'native-fixture', 'ANTHROPIC_API_BASE': endpoint.url + '/anthropic'})
     result = await acompletion(model='anthropic/claude-sonnet-4-6', messages=[{'role': 'user', 'content': 'hello'}],
                                scope=scope)
     assert result.choices[0].message.content == 'scoped reply'
     _, headers, body = endpoint.requests[0]
-    assert {key.lower(): value for key, value in headers.items()}['x-api-key'] == 'native-fixture'
-    assert not headers.get('Authorization')
+    assert headers.get_all('x-api-key') == ['native-fixture']
+    assert 'Authorization' not in headers
+    assert 'X-Proxy-Token' not in headers
     assert body['model'] == 'claude-sonnet-4-6'
 
 
