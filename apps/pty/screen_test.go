@@ -29,6 +29,22 @@ func TestReplayNeverStartsMidCharacter(t *testing.T) {
 	}
 }
 
+// The cut can exhaust one write before it reaches a safe boundary.
+// The next write still needs trimming even if it fits under the cap.
+func TestReplayFinishesCutAcrossWrites(t *testing.T) {
+	for _, tc := range []struct{ first, next, want string }{
+		{"\x1b[38;2;7;162", ";231mOK", "OK"},
+		{"\x1b[?2004;25", "lOK", "\x1b[?25lOK"},
+	} {
+		l := newScreenLog(8)
+		l.write([]byte(tc.first))
+		l.write([]byte(tc.next))
+		if got := string(l.replay()); got != tc.want {
+			t.Errorf("replay after %q then %q: %q", tc.first, tc.next, got)
+		}
+	}
+}
+
 // Modes set by output that the cap cut off are said again first.
 func TestReplayRestoresModesSetBeforeTheCut(t *testing.T) {
 	l := newScreenLog(16)

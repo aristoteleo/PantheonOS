@@ -306,7 +306,8 @@ func (l *screenLog) write(data []byte) {
 		}
 	}
 	l.buf = append(l.buf, data...)
-	if over := len(l.buf) - l.cap; over > 0 {
+	// A previous trim can run out of bytes in the middle of a sequence.
+	if over := len(l.buf) - l.cap; over > 0 || !l.base.ground() {
 		l.trim(over)
 	}
 }
