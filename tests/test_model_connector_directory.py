@@ -130,3 +130,44 @@ def test_explicit_image_model_is_published_with_its_operation(directory, tmp_pat
     assert models['claude']['operations'] == ['text']
     with pytest.raises(ValueError):
         directory.validate({**value, 'models': [{'id': 'x', 'operations': ['video']}]})
+
+
+def test_unlisted_models_still_bind_the_running_instance(directory, tmp_path):
+    """A service that refuses its model list (spent budget) must not leave the row on an instance that is gone."""
+    hub = FakeHub()
+    registration(directory, tmp_path, hub).sync()
+    hub.rows['platform'] = {**hub.rows['platform'], 'name': 'Mine'}
+    published = hub.rows['platform']['models']
+    r = registration(directory, tmp_path, hub, generation=5, node='sandbox')
+
+    def refused():
+        raise OSError('HTTP Error 422: Unprocessable Entity')
+    r.connector.discover = refused
+    hub.writes.clear()
+    with pytest.raises(directory.Unread, match='did not list its models .*422'):
+        r.sync()  # still an error: the caller keeps retrying until the list is read
+    row = hub.rows['platform']
+    assert row['binding']['generation'] == 5 and row['node_id'] == 'sandbox' and row['state'] == 'ready'
+    assert row['models'] == published and row['name'] == 'Mine'
+    assert hub.routes['tier-high']['allowed_nodes'] == ['sandbox']
+    # The retry writes nothing more while the list stays unread, and the owner's record of offers is untouched.
+    hub.writes.clear()
+    with pytest.raises(directory.Unread):
+        r.sync()
+    assert hub.writes == [] and r.offered() == {'claude', 'glm'}
+    # Once the service answers, the full registration runs.
+    r.connector.discover = lambda: {'models': [{'id': m, 'reported': v} for m, v in OFFERED.items()]}
+    r.sync()
+    assert [m['id'] for m in hub.rows['platform']['models']] == ['claude', 'glm']
+
+
+def test_unlisted_models_publish_nothing_for_a_first_registration(directory, tmp_path):
+    hub = FakeHub()
+    r = registration(directory, tmp_path, hub)
+
+    def refused():
+        raise OSError('HTTP Error 422: Unprocessable Entity')
+    r.connector.discover = refused
+    with pytest.raises(OSError):
+        r.sync()
+    assert hub.rows == {} and hub.routes == {}

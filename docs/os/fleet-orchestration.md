@@ -272,7 +272,13 @@ Today `ModelServiceBootstrap` adds four model-specific steps. In this design:
   directory row's binding therefore always matches the running instance; the
   re-registration races (stale rows, routes blocking deletion) disappear
   because the row is keyed by `deployment_id` and updated in place by its owner
-  instance.
+  instance. Binding the row does not wait for the service's model list: when
+  the service will not list its models (it is down, or the account's budget is
+  spent and it refuses every call), a row published before is bound to the
+  running instance with the models it had, and the list is read again later.
+  Otherwise the row would stay on an instance that is gone, and the owner
+  would see a stale-binding refusal (HTTP 409) instead of the service's own
+  answer.
 - **Readiness.** Consumers bind to the connector through `$app`; the
   connector's readiness probe (`status.accepting`) is the generic Runner
   readiness check, so "providers before consumers" is ordinary ordering.
