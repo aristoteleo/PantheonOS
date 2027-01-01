@@ -447,7 +447,12 @@ class ModelServices:
                     if response.status_code != 200:
                         if response.status_code in (401, 403, 409, 502, 503):
                             self.grants.clear()  # reacquire next call; never replay this request
-                        reason = await _error_reason(response)
+                        reason, code = await _error_reason(response)
+                        if code == 'budget_spent':
+                            # Said in the person's terms: nothing is wrong with the
+                            # service or the request, and a retry will not help.
+                            raise RuntimeError(f'The budget of {row.get("name") or "this model service"} is used up, so the '
+                                               'model was not called. It answers again once the budget is renewed or raised.')
                         raise RuntimeError(f'Model service on {row.get("node_name") or row["node_id"]} returned HTTP {response.status_code}'
                                            f'{": " + reason if reason else ""}. No fallback was sent.')
                     queue_ms = response.headers.get('X-Model-Queue-Ms', '')
@@ -573,7 +578,7 @@ def get_client():
 
 
 async def _error_reason(response, limit=4096):
-    """The engine's own error message (e.g. prompt longer than the context), briefly."""
+    """The engine's own error message (e.g. prompt longer than the context), briefly, and its code if it gave one."""
     body = bytearray()
     try:
         async for block in response.aiter_bytes():
@@ -581,15 +586,16 @@ async def _error_reason(response, limit=4096):
             if len(body) >= limit:
                 break
     except Exception:
-        return ''
-    text = bytes(body[:limit]).decode('utf-8', 'replace')
+        return '', None
+    text, code = bytes(body[:limit]).decode('utf-8', 'replace'), None
     try:
         data = json.loads(text)
         error = data.get('error') if isinstance(data, dict) else None
+        code = data.get('code') if isinstance(data.get('code'), str) else None
         text = (error.get('message') if isinstance(error, dict) else error) or data.get('message') or data.get('detail') or text
     except (ValueError, AttributeError):
         pass
-    return ' '.join(str(text).split())[:300]
+    return ' '.join(str(text).split())[:300], code
 
 
 def model_info(ref, *, client=None):

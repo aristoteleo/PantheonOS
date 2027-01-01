@@ -23,6 +23,10 @@ MAX_SNAPSHOTS = 8
 
 # The inflight row holding a chat's latest activity status.
 ACTIVITY = '__activity__'
+# The inflight row holding why a chat's last run failed. History has only
+# messages, so without it a page opened (or reloaded) after the failure shows
+# the question and nothing else. The chat's next run clears it.
+FAILURE = '__failure__'
 
 
 class AgentEventStore(ChatEventHooks):
@@ -78,6 +82,7 @@ class AgentEventStore(ChatEventHooks):
             self.db.commit()
             self.history_db.commit()
             self.rows, self.bytes = self.db.execute('SELECT COUNT(*), COALESCE(SUM(LENGTH(payload)),0) FROM events').fetchone()
+            self.failed = {row[0] for row in self.db.execute('SELECT chat_id FROM inflight WHERE message_id=?', (FAILURE,))}
         except BaseException:
             self.db.close()
             if self.history_db is not None:
@@ -133,6 +138,10 @@ class AgentEventStore(ChatEventHooks):
                 # mid-response does not start halfway through text/tool arguments.
                 chunk = data.get('chunk', {}) if message_type == 'chunk' else data
                 message_id = chunk.get('message_id') if isinstance(chunk, dict) else None
+                if chat_id in self.failed and message_type in ('chunk', 'tool_delta', 'step'):
+                    # A new run has begun: the last one's failure is no longer the chat's state.
+                    self.db.execute('DELETE FROM inflight WHERE chat_id=? AND message_id=?', (chat_id, FAILURE))
+                    self.failed.discard(chat_id)
                 if message_type in ('chunk', 'tool_delta') and isinstance(message_id, str):
                     self.db.execute('INSERT INTO inflight VALUES (?,?,?,?)', (last, chat_id, message_id, raw))
                 elif (message_type == 'chunk' and isinstance(chunk, dict) and isinstance(chunk.get('activity'), str)
@@ -149,6 +158,11 @@ class AgentEventStore(ChatEventHooks):
                                         (chat_id, message['id']))
                 elif message_type == 'chat_finished':
                     self.db.execute('DELETE FROM inflight WHERE chat_id=?', (chat_id,))
+                    self.failed.discard(chat_id)
+                    reason = data.get('metadata', {}).get('message') if isinstance(data.get('metadata'), dict) else None
+                    if data.get('status') == 'error' and isinstance(reason, str) and reason:
+                        self.db.execute('INSERT INTO inflight VALUES (?,?,?,?)', (last, chat_id, FAILURE, raw))
+                        self.failed.add(chat_id)
                 # Keep complete events. A single newest event may exceed the
                 # retention target, but it is never silently truncated.
                 count, size = self.rows + len(parts), self.bytes + len(raw)
@@ -221,7 +235,9 @@ class AgentEventStore(ChatEventHooks):
         An App process restart cannot resume Python execution. Publish that fact
         rather than advertising the previous process's partial stream as live.
         """
-        chats = await self._call(lambda: [row[0] for row in self.db.execute('SELECT DISTINCT chat_id FROM inflight')])
+        # A kept failure is not a stream: that run already ended, and said why.
+        chats = await self._call(lambda: [row[0] for row in self.db.execute(
+            'SELECT DISTINCT chat_id FROM inflight WHERE message_id != ?', (FAILURE,))])
         for chat_id in chats:
             await self.publish(chat_id, 'chat_finished', dict(type='chat_finished', status='interrupted',
                                metadata={'reason': 'Agent process restarted'}))

@@ -97,6 +97,10 @@ class Hub:
             raise RuntimeError(f'Hub {method} {path.split("?")[0]}: HTTP {error.code} {detail}'.strip()) from None
 
 
+class Unread(RuntimeError):
+    """The row names the running instance; the model list is still to be read."""
+
+
 class Registration:
     def __init__(self, connector, configuration, value, credential, *, log=print):
         self.connector, self.value, self.hub = connector, validate(value), Hub(credential)
@@ -117,9 +121,8 @@ class Registration:
         tmp.write_text(json.dumps(sorted(models)))
         tmp.replace(self.offered_path)
 
-    def models(self, existing):
+    def models(self, existing, discovered):
         """What to publish: kept owner entries, plus configured models not offered before."""
-        discovered = {m['id']: m.get('reported') or {} for m in self.connector.discover()['models']}
         offered = self.offered()
         current = {m['id']: m for m in (existing or {}).get('models') or []}
         published, now_offered = [], set(offered)
@@ -154,7 +157,19 @@ class Registration:
             raise RuntimeError('the connector is not accepting requests yet')
         rows = self.hub.request('GET', '')['deployments']
         existing = next((r for r in rows if r['deployment_id'] == deployment_id), None)
-        models, offered = self.models(existing)
+        try:
+            discovered = {m['id']: m.get('reported') or {} for m in self.connector.discover()['models']}
+        except (RuntimeError, ValueError, URLError, OSError, KeyError, TypeError) as error:
+            # The service would not list its models (it is down, or the
+            # account's budget is spent and it refuses every call). A row
+            # published before still has to name the running instance: bound
+            # to an instance that is gone, every request of the owner is
+            # refused as a stale binding, which hides the service's own answer.
+            if existing is None:
+                raise
+            models, offered, unread = existing.get('models') or [], None, error
+        else:
+            (models, offered), unread = self.models(existing, discovered), None
         row = {'deployment_id': deployment_id, 'name': (existing or {}).get('name') or self.value['name'],
                'node_id': self.binding['node_id'], 'node_name': self.binding['node_id'], 'engine': self.connector.config['engine'],
                'mode': 'attached', 'state': 'ready', 'binding': self.binding,
@@ -162,8 +177,12 @@ class Registration:
                'revision': (existing or {}).get('revision', 0)}
         if existing is None or any(existing.get(k) != row[k] for k in ('node_id', 'state', 'binding', 'config_revision', 'models')):
             self.hub.request('PUT', '/' + deployment_id, row)
-        self.remember(offered)
+        if offered is not None:
+            self.remember(offered)
         self.routes({m['id'] for m in models})
+        if unread is not None:
+            raise Unread(f'bound {deployment_id} to the running instance with the models published before; '
+                         f'the service did not list its models ({unread})')
 
     def routes(self, published):
         deployment_id, node = self.value['deployment_id'], self.binding['node_id']

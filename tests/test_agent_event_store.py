@@ -145,3 +145,37 @@ async def test_a_page_opened_mid_run_gets_the_runs_latest_status(tmp_path):
     await store.publish_chat_finished('a')
     assert (await store.history_checkpoint('a'))[1] == []
     await store.close()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_runs_reason_is_kept_until_the_chats_next_run(tmp_path):
+    # A run that failed (the model service refused the call) left the question
+    # with nothing under it on every page opened or reloaded afterwards.
+    store = AgentEventStore(tmp_path/'events')
+    failed = lambda chat, why: store.publish(chat, 'chat_finished', {
+        'type': 'chat_finished', 'status': 'error', 'metadata': {'message': why}})
+    await store.publish('a', 'chunk', {'type': 'chunk', 'chunk': {'begin': True, 'message_id': 'm1'}})
+    await failed('a', 'The budget of Platform models is used up')
+    kept = (await store.history_checkpoint('a'))[1]
+    assert [(e['type'], e['data']['status'], e['data']['metadata']['message']) for e in kept] == [
+        ('chat_finished', 'error', 'The budget of Platform models is used up')]
+    assert (await store.history_checkpoint('b'))[1] == []
+    # It survives a restart of the Agent, which does not report it as an interrupted stream.
+    await store.close()
+    store = AgentEventStore(tmp_path/'events')
+    position = await store.position()
+    await store.recover_interrupted_streams()
+    assert await store.position() == position
+    assert len((await store.history_checkpoint('a'))[1]) == 1
+    # A rename is not a run; the next run's first event clears it.
+    await store.publish('a', 'chat_renamed', {'type': 'chat_renamed', 'name': 'x'})
+    assert len((await store.history_checkpoint('a'))[1]) == 1
+    await store.publish('a', 'step', {'type': 'step_message', 'step_message': {'id': 'u2', 'role': 'user'}})
+    assert (await store.history_checkpoint('a'))[1] == []
+    # A run that ends well, or fails without a reason, keeps nothing.
+    await failed('a', 'again')
+    await store.publish_chat_finished('a')
+    assert (await store.history_checkpoint('a'))[1] == []
+    await store.publish('a', 'chat_finished', {'type': 'chat_finished', 'status': 'error', 'metadata': {}})
+    assert (await store.history_checkpoint('a'))[1] == []
+    await store.close()
